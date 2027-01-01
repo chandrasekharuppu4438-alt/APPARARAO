@@ -1,0 +1,473 @@
+import type { DistrictConfig, DistrictMandalRecord } from './districts360';
+
+function mkMandal(
+  districtSlug: string,
+  divisionSlug: string,
+  divisionName: string,
+  name: string,
+  opts: Partial<DistrictMandalRecord> = {}
+): DistrictMandalRecord {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return {
+    id: `${districtSlug}-m-${slug}`,
+    name,
+    slug,
+    divisionSlug,
+    divisionName,
+    classification: opts.classification ?? 'rural_mandal',
+    linkedRoute: opts.linkedRoute,
+    ulbName: opts.ulbName,
+    expectedWards: opts.expectedWards ?? null,
+    status: opts.status ?? 'PENDING_VERIFICATION',
+    note: opts.note,
+  };
+}
+
+export const DISTRICTS_BATCH_3: DistrictConfig[] = [
+  // 24. POLAVARAM DISTRICT — 2 Revenue Divisions, 12 Mandals, 0 ULBs, 186 GPs (eff. 31 Dec 2025)
+  {
+    slug: 'polavaram',
+    name: 'Polavaram District',
+    shortName: 'Polavaram',
+    code: 'DIST 24 · 12M',
+    state: 'Andhra Pradesh',
+    hq: 'Rampachodavaram',
+    center: { lat: 17.4385, lng: 81.7774 },
+    defaultZoom: 9,
+    accentColor: '#15803D',
+    summary:
+      'Newly formed 12-mandal tribal, forest & river-region district headquartered at Rampachodavaram (formed eff. 31 Dec 2025 across Rampachodavaram 8M & Chinturu 4M divisions), 186 GPs per G.O.Ms.No.37 (09 Mar 2026), and 0 notified ULBs.',
+    restructuringNote:
+      'Controlling source: Final AP Extraordinary Gazette dated 30 Dec 2025 (eff. 31 Dec 2025, 2025-12-30.948) carved Polavaram District out of former Alluri Sitharama Raju District with 12 mandals across 2 revenue divisions. Do NOT rely on conflicting 11-mandal press summaries or pre-2025 ASR totals.',
+    specialGovernanceNote:
+      'Scheduled Tribal, Agency, Forest & River/R&R Region — listings require mandatory verification for Scheduled Area transfer restrictions, Forest/FRA status, assigned/government land status, and Rehabilitation & Resettlement (R&R) eligibility. Rampachodavaram is a district HQ, NOT a notified municipality; zero municipal wards are fabricated.',
+    baselineMetrics: {
+      revenueVillages: null,
+      revenueVillagesLabel: 'Pending post-31 Dec 2025 reconciliation from former ASR villages',
+      gramPanchayats: 186,
+      gramPanchayatsLabel: '186 GPs per G.O.Ms.No.37 (09 Mar 2026): 6 Rurban, 25 Gr-I, 71 Gr-II, 84 Gr-III',
+      sourceNote: 'Polavaram District portal, Final Formation Gazette (30 Dec 2025) & G.O.Ms.No.37 (09 Mar 2026).',
+    },
+    gpRecategorisation: {
+      orderRef: 'G.O.Ms.No.37 (PR&RD Dept)',
+      orderDate: '2026-03-09',
+      sourceUrl: 'https://studybizz.com/schemes/wp-content/uploads/2026/03/Polavaram-Re-categorisation-of-GPs-GO.pdf',
+      totals: { rurban: 6, grade1: 25, grade2: 71, grade3: 84, total: 186 },
+      note: 'Individual GP names and mandal-wise category counts are queued for extraction from official Annexures I–IV of G.O.Ms.No.37. No mandal-wise GP splits are fabricated.',
+    },
+    planningAuthorities: [
+      {
+        name: 'Scheduled Area / Agency & Forest Verification Layer',
+        gazetteRef: 'Dec 2025 District Formation Gazette (2025-12-30.948)',
+        url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2025-12-30.948/pdf/',
+        note: 'River, forest, protected-area, and R&R zones are separate regulatory considerations — never infer legal saleability from location alone.',
+      },
+    ],
+    historicalTransfers: [
+      {
+        record: 'Rampachodavaram, Devipatnam, Y. Ramavaram, Gurthedu, Addateegala, Gangavaram, Maredumilli, Rajavommangi',
+        from: 'Former ASR District (Rampachodavaram Div)',
+        to: 'Polavaram District (Rampachodavaram Div)',
+        effectiveDate: '2025-12-31',
+        gazetteRef: 'AP Gazette 2025-12-30.948',
+      },
+      {
+        record: 'Yetapaka, Chinturu, Kunavaram, Vara Ramachandrapuram',
+        from: 'Former ASR District (Chinturu Div)',
+        to: 'Polavaram District (Chinturu Div)',
+        effectiveDate: '2025-12-31',
+        gazetteRef: 'AP Gazette 2025-12-30.948',
+      },
+    ],
+    officialSources: [
+      { label: 'Polavaram District Official Portal', url: 'https://polavaram.ap.gov.in/' },
+      { label: 'Polavaram Revenue Divisions', url: 'https://polavaram.ap.gov.in/about-district/administrative-setup/revenue-divisions/' },
+      { label: 'Polavaram Mandal Directory', url: 'https://polavaram.ap.gov.in/about-district/administrative-setup/mandal-tahsil/' },
+      { label: 'Final Formation Gazette (30 Dec 2025)', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2025-12-30.948/pdf/' },
+      { label: 'G.O.Ms.No.37 GP Re-categorisation (09 Mar 2026)', url: 'https://studybizz.com/schemes/wp-content/uploads/2026/03/Polavaram-Re-categorisation-of-GPs-GO.pdf' },
+      { label: 'IGOD Polavaram Sub-districts (11599)', url: 'https://igod.gov.in/district/11599/sub_districts' },
+    ],
+    reconciliationNotes: [
+      '0 Statutory Municipalities / Nagar Panchayats notified — Rampachodavaram is a rural/agency HQ, not a municipality.',
+      'Canonical spelling aliases preserved without duplicates: Yetapaka / Etapaka; Vara Ramachandrapuram / Vararamachandrapuram; Y. Ramavaram / Y.Ramavaram.',
+      'Former ASR village lists & 2026 GP Annexure I–IV names require direct import & verification before publishing village/GP-level pages.',
+    ],
+    divisions: [
+      { slug: 'rampachodavaram-division', name: 'Rampachodavaram Revenue Division', mandalCount: 8 },
+      { slug: 'chinturu-division', name: 'Chinturu Revenue Division', mandalCount: 4 },
+    ],
+    mandals: [
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Rampachodavaram', {
+        status: 'IMPLEMENTED',
+        note: 'District HQ; transferred from former ASR District (eff. 31 Dec 2025). Rural/Agency — NOT a municipality.',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Devipatnam', {
+        status: 'IMPLEMENTED',
+        note: 'River & R&R verification recommended; transferred from former ASR (eff. 31 Dec 2025).',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Y. Ramavaram', {
+        status: 'IMPLEMENTED',
+        note: 'Alias: Y.Ramavaram. Agency/forest check required.',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Gurthedu', {
+        status: 'IMPLEMENTED',
+        note: 'Gazette Schedule-I mandal; agency/forest verification required.',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Addateegala', {
+        status: 'IMPLEMENTED',
+        note: 'Transferred from former ASR (eff. 31 Dec 2025).',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Gangavaram', {
+        status: 'IMPLEMENTED',
+        note: 'Transferred from former ASR (eff. 31 Dec 2025).',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Maredumilli', {
+        status: 'IMPLEMENTED',
+        note: 'Forest/tourism-adjacent agency mandal — strict legal & FRA review required.',
+      }),
+      mkMandal('polavaram', 'rampachodavaram-division', 'Rampachodavaram Revenue Division', 'Rajavommangi', {
+        status: 'IMPLEMENTED',
+        note: 'Transferred from former ASR (eff. 31 Dec 2025).',
+      }),
+      mkMandal('polavaram', 'chinturu-division', 'Chinturu Revenue Division', 'Yetapaka', {
+        status: 'IMPLEMENTED',
+        note: 'Alias: Etapaka. River/R&R verification advised.',
+      }),
+      mkMandal('polavaram', 'chinturu-division', 'Chinturu Revenue Division', 'Chinturu', {
+        status: 'IMPLEMENTED',
+        note: 'Chinturu Revenue Division HQ; transferred from former ASR.',
+      }),
+      mkMandal('polavaram', 'chinturu-division', 'Chinturu Revenue Division', 'Kunavaram', {
+        status: 'IMPLEMENTED',
+        note: 'River/R&R verification advised; transferred from former ASR.',
+      }),
+      mkMandal('polavaram', 'chinturu-division', 'Chinturu Revenue Division', 'Vara Ramachandrapuram', {
+        status: 'IMPLEMENTED',
+        note: 'Alias: Vararamachandrapuram. Transferred from former ASR.',
+      }),
+    ],
+    ulbs: [],
+  },
+
+  // 25. PARVATHIPURAM MANYAM DISTRICT — 2 Revenue Divisions, 15 Mandals, 3 ULBs (96W baseline)
+  {
+    slug: 'parvathipuram-manyam',
+    name: 'Parvathipuram Manyam District',
+    shortName: 'Manyam Dist',
+    code: 'DIST 25 · 15M',
+    state: 'Andhra Pradesh',
+    hq: 'Parvathipuram',
+    center: { lat: 18.78, lng: 83.425 },
+    defaultZoom: 9,
+    accentColor: '#047857',
+    summary:
+      '15-mandal tribal & agrarian district headquartered at Parvathipuram (formed 04 Apr 2022) across Parvathipuram (7) and Palakonda (8) Revenue Divisions, anchored by 3 ULBs totaling 96 Gazette wards (Parvathipuram 36W, Salur 32W, Palakonda 28W).',
+    restructuringNote:
+      'DATA-QUALITY FLAG: The district portal village-panchayats page lists a "Mentada" row, but Mentada is absent from the current 15-mandal revenue-division directory (belongs to Vizianagaram / Bobbili Div). Mentada is NOT added here as a 16th mandal and is logged for verification.',
+    specialGovernanceNote:
+      'Agency / Hill & Tribal areas exist within Parvathipuram Manyam — verify Scheduled Area, forest clearance, assigned land, and title eligibility independently before listing or transferring property.',
+    baselineMetrics: {
+      revenueVillages: null,
+      revenueVillagesLabel: 'Verify portal village directory vs LGD (reconcile Mentada row)',
+      gramPanchayats: null,
+      gramPanchayatsLabel: 'Pending LGD verification (exclude conflicting Mentada row)',
+      sourceNote: 'Parvathipuram Manyam portal & 2026 SEC ward notification (2026-10-14.896).',
+    },
+    historicalTransfers: [
+      {
+        record: 'Parvathipuram Manyam District Formation',
+        from: 'Former Vizianagaram & Srikakulam Districts',
+        to: 'Parvathipuram Manyam District (15M, 2 Divs)',
+        effectiveDate: '2022-04-04',
+        gazetteRef: '2022 District Formation Notification',
+      },
+      {
+        record: 'Mentada (Source Portal Exception Row)',
+        from: 'Portal village-panchayats page',
+        to: 'NEEDS_OFFICIAL_VERIFICATION (tracked under Vizianagaram Bobbili Div)',
+        effectiveDate: '2026-10-14',
+        gazetteRef: 'Portal vs Tehsil Directory Discrepancy',
+      },
+    ],
+    officialSources: [
+      { label: 'Parvathipuram Manyam Official Portal', url: 'https://parvathipurammanyam.ap.gov.in/' },
+      { label: 'Revenue Divisions & Mandals', url: 'https://parvathipurammanyam.ap.gov.in/tehsil/' },
+      { label: 'Village & Panchayat Directory', url: 'https://parvathipurammanyam.ap.gov.in/village-panchayats/' },
+      { label: 'District Demography Profile', url: 'https://parvathipurammanyam.ap.gov.in/demography/' },
+      { label: '2026 ULB Ward Schedule (SEC)', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2026-10-14.896/pdf/' },
+      { label: 'Parvathipuram 36-Ward Delimitation Gazette', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-09-14.553/pdf/' },
+    ],
+    reconciliationNotes: [
+      'Combined ULB ward baseline: 3 ULBs = 96 Gazette wards (Parvathipuram 36W, Salur 32W, Palakonda 28W).',
+      'MENTADA EXCEPTION: Listed on village-panchayats page but absent from current 15-mandal revenue-division directory; flagged NEEDS_OFFICIAL_VERIFICATION (NOT added as 16th mandal).',
+      'PALAKONDA CROSS-DISTRICT FLAG: Palakonda NP (28W) is also cited in Srikakulam ULB Gazette references — verify current parent district assignment before finalizing cross-district reporting.',
+    ],
+    divisions: [
+      { slug: 'parvathipuram-division', name: 'Parvathipuram Revenue Division', mandalCount: 7 },
+      { slug: 'palakonda-division', name: 'Palakonda Revenue Division', mandalCount: 8 },
+    ],
+    mandals: [
+      // Parvathipuram Division (7)
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Komarada'),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Parvathipuram', {
+        classification: 'urban_mixed',
+        ulbName: 'Parvathipuram Municipality',
+        expectedWards: 36,
+        status: 'IMPLEMENTED',
+        note: 'District HQ; 36 wards per Sep 2026 Gazette (2026-09-14.553).',
+      }),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Makkuva'),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Seethanagaram'),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Balijipeta'),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Salur', {
+        classification: 'urban_mixed',
+        ulbName: 'Salur Municipality',
+        expectedWards: 32,
+        status: 'IMPLEMENTED',
+        note: '32-ward SEC 2026 baseline; confirm final individual ward delimitation Gazette.',
+      }),
+      mkMandal('parvathipuram-manyam', 'parvathipuram-division', 'Parvathipuram Revenue Division', 'Pachipenta'),
+      // Palakonda Division (8)
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Gummalakshmipuram'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Kurupam'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Jiyyammavalasa'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Garugubilli'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Palakonda', {
+        classification: 'urban_mixed',
+        ulbName: 'Palakonda Nagar Panchayat',
+        expectedWards: 28,
+        status: 'NEEDS_REVIEW',
+        note: '28-ward SEC baseline. Confirm exact ULB grade & cross-district Gazette ref vs Srikakulam.',
+      }),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Seethampeta'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Bhamini'),
+      mkMandal('parvathipuram-manyam', 'palakonda-division', 'Palakonda Revenue Division', 'Veeraghattam'),
+    ],
+    ulbs: [
+      {
+        id: 'pvm-parvathipuram',
+        name: 'Parvathipuram Municipality',
+        category: 'municipality',
+        divisionName: 'Parvathipuram',
+        mandalName: 'Parvathipuram',
+        expectedWards: 36,
+        gazetteRef: 'AP Gazette Weekly 2026-09-14.553',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-09-14.553/pdf/',
+        status: 'IMPLEMENTED',
+        coords: { lat: 18.78, lng: 83.425 },
+      },
+      {
+        id: 'pvm-salur',
+        name: 'Salur Municipality',
+        category: 'municipality',
+        divisionName: 'Parvathipuram',
+        mandalName: 'Salur',
+        expectedWards: 32,
+        gazetteRef: 'SEC Notification 2026-10-14.896',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2026-10-14.896/pdf/',
+        status: 'IMPLEMENTED',
+      },
+      {
+        id: 'pvm-palakonda',
+        name: 'Palakonda Nagar Panchayat',
+        category: 'nagar_panchayat',
+        divisionName: 'Palakonda',
+        mandalName: 'Palakonda',
+        expectedWards: 28,
+        gazetteRef: 'SEC Notification 2026-10-14.896 / Cross-ref 2026-08-20.430',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-08-20.430/',
+        status: 'NEEDS_REVIEW',
+        note: 'Verify exact legal classification & cross-district listing vs Srikakulam Gazette ref.',
+      },
+    ],
+  },
+
+  // 26. MARKAPURAM DISTRICT — 2 Revenue Divisions, 21 Mandals, 4 ULBs (128W), 406 GPs (eff. 31 Dec 2025)
+  {
+    slug: 'markapuram',
+    name: 'Markapuram District',
+    shortName: 'Markapuram',
+    code: 'DIST 26 · 21M',
+    state: 'Andhra Pradesh',
+    hq: 'Markapuram',
+    center: { lat: 15.7377, lng: 79.2693 },
+    defaultZoom: 9,
+    accentColor: '#0369A1',
+    summary:
+      'Newly formed 21-mandal district headquartered at Markapuram (G.O.Ms.No.524, eff. 31 Dec 2025) across Markapuram (15) and Kanigiri (6) Revenue Divisions — anchored by 4 ULBs (128 Gazette wards) and 406 GPs per G.O.Ms.No.32 (09 Mar 2026).',
+    restructuringNote:
+      'Formed from 21 mandals of former Prakasam District per G.O.Ms.No.524 (30 Dec 2025, Gazette No.230, eff. 31 Dec 2025). GP DISCREPANCY: G.O.Ms.No.32 mandal totals equal 406 GPs while the district portal also mentions 508 (incl. seized/legacy mandals). Using 406 GPs as current reconciliation baseline.',
+    baselineMetrics: {
+      revenueVillages: 504,
+      revenueVillagesLabel: '504 incl. forest villages (450 inhabited, 2011 Census reference)',
+      gramPanchayats: 406,
+      gramPanchayatsLabel: '406 GPs per G.O.Ms.No.32 (vs conflicting 508 portal figure)',
+      sourceNote: 'Markapuram portal, G.O.Ms.No.524 (30 Dec 2025) & G.O.Ms.No.32 (09 Mar 2026).',
+    },
+    gpRecategorisation: {
+      orderRef: 'G.O.Ms.No.32 (PR&RD Dept)',
+      orderDate: '2026-03-09',
+      sourceUrl: 'https://teluguhelper.com/wp-content/uploads/2026/03/Markapuram-Re-categorisation-of-GPs-GO.pdf',
+      totals: { rurban: 8, grade1: 63, grade2: 108, grade3: 227, total: 406 },
+      mandalMatrix: [
+        { mandal: 'Ardhaveedu', rurban: 0, grade1: 2, grade2: 8, grade3: 5, total: 15 },
+        { mandal: 'Bestavaripeta', rurban: 1, grade1: 4, grade2: 4, grade3: 10, total: 19 },
+        { mandal: 'C.S. Puram', rurban: 0, grade1: 2, grade2: 4, grade3: 17, total: 23 },
+        { mandal: 'Cumbum', rurban: 2, grade1: 2, grade2: 3, grade3: 7, total: 14 },
+        { mandal: 'Dornala', rurban: 1, grade1: 1, grade2: 5, grade3: 7, total: 14 },
+        { mandal: 'Giddalur', rurban: 0, grade1: 3, grade2: 7, grade3: 9, total: 19 },
+        { mandal: 'H.M. Padu', rurban: 0, grade1: 1, grade2: 2, grade3: 20, total: 23 },
+        { mandal: 'Kanigiri', rurban: 0, grade1: 2, grade2: 9, grade3: 14, total: 25 },
+        { mandal: 'Komarolu', rurban: 1, grade1: 3, grade2: 6, grade3: 4, total: 14 },
+        { mandal: 'Konakanamitla', rurban: 0, grade1: 4, grade2: 5, grade3: 17, total: 26 },
+        { mandal: 'Markapur', rurban: 0, grade1: 4, grade2: 5, grade3: 15, total: 24 },
+        { mandal: 'Pamur', rurban: 1, grade1: 3, grade2: 5, grade3: 16, total: 25 },
+        { mandal: 'Pedacherlo Palle', rurban: 0, grade1: 4, grade2: 3, grade3: 11, total: 18 },
+        { mandal: 'Peddaraveedu', rurban: 0, grade1: 2, grade2: 8, grade3: 9, total: 19 },
+        { mandal: 'Podili', rurban: 0, grade1: 1, grade2: 4, grade3: 11, total: 16 },
+        { mandal: 'Pullalacheruvu', rurban: 0, grade1: 7, grade2: 4, grade3: 8, total: 19 },
+        { mandal: 'Racherla', rurban: 0, grade1: 4, grade2: 3, grade3: 7, total: 14 },
+        { mandal: 'Tarlupadu', rurban: 0, grade1: 2, grade2: 4, grade3: 10, total: 16 },
+        { mandal: 'Tripuranthakam', rurban: 1, grade1: 4, grade2: 10, grade3: 9, total: 24 },
+        { mandal: 'Veligandla', rurban: 0, grade1: 3, grade2: 3, grade3: 15, total: 21 },
+        { mandal: 'Yerragondapalem', rurban: 1, grade1: 5, grade2: 6, grade3: 6, total: 18 },
+      ],
+      note: 'Portal separately mentions 508 GPs incl. seized mandals; extra 102 records are NOT imported until reconciled against current 21-mandal boundaries.',
+    },
+    planningAuthorities: [
+      {
+        name: 'Markapuram Urban Development Authority (MUDA)',
+        gazetteRef: 'Gazette No. 518 (MA&UD Dept)',
+        url: 'https://policyindex.ai/in/gazette/gazette-no-518-municipal-administration-urban-development-department-the-andhra-pradesh-metropolitan-region-and-urban-development-authorities-act-2016-act-no-5-of-2016-xiz1l8',
+        note: 'Urban development authority planning layer — kept strictly separate from revenue mandal & Gram Panchayat boundaries.',
+      },
+    ],
+    historicalTransfers: [
+      {
+        record: '21 Mandals (Markapuram 15M + Kanigiri 6M)',
+        from: 'Former Prakasam District',
+        to: 'Markapuram District',
+        effectiveDate: '2025-12-31',
+        gazetteRef: 'G.O.Ms.No.524 (Gazette No.230)',
+      },
+    ],
+    officialSources: [
+      { label: 'Markapuram District Official Portal', url: 'https://markapuram.ap.gov.in/' },
+      { label: 'Current Mandal Directory', url: 'https://markapuram.ap.gov.in/mandals/' },
+      { label: 'G.O.Ms.No.524 District Formation Gazette', url: 'https://cdn.s3waas.gov.in/s38f7d807e1f53eff5f9efbe5cb81090fb/uploads/2026/01/17678549325255.pdf' },
+      { label: 'G.O.Ms.No.32 GP Re-categorisation (406 GPs)', url: 'https://teluguhelper.com/wp-content/uploads/2026/03/Markapuram-Re-categorisation-of-GPs-GO.pdf' },
+      { label: 'Markapuram Municipality 40-Ward Gazette', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-09-14.554/' },
+      { label: 'Giddalur Municipality 28-Ward Gazette', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-08-20.437/' },
+      { label: 'Kanigiri Municipality 32-Ward Gazette', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-08-22.463/' },
+      { label: 'Podili Nagar Panchayat 28-Ward Gazette', url: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2026-11-02.1011/pdf/' },
+    ],
+    reconciliationNotes: [
+      'Combined ULB ward baseline: 4 ULBs = 128 Gazette wards (Markapuram 40W, Giddalur 28W, Kanigiri 32W, Podili NP 28W).',
+      '406 vs 508 GP Discrepancy: G.O.Ms.No.32 totals 406 GPs across the 21 current mandals; extra 102 portal entries flagged NEEDS_REVIEW.',
+      'Canonical spelling aliases preserved without duplicates: Giddalur/Giddaluru, Bestavaripeta/Bestawaripeta, Peddaaraveedu/Peddaraveedu, Tarlupadu/Tarlapadu, Konakanamitla/Konakanamittla, Hanumanthunipadu/H. M. Padu, Pedacherlopalle/Pedacherlo Palle, Chandrasekharapuram/C. S. Puram.',
+    ],
+    divisions: [
+      { slug: 'markapuram-division', name: 'Markapuram Revenue Division', mandalCount: 15 },
+      { slug: 'kanigiri-division', name: 'Kanigiri Revenue Division', mandalCount: 6 },
+    ],
+    mandals: [
+      // Markapuram Division (15)
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Giddalur', {
+        classification: 'urban_mixed',
+        ulbName: 'Giddalur Municipality',
+        expectedWards: 28,
+        status: 'IMPLEMENTED',
+        note: 'Alias: Giddaluru. 28 wards per Aug 2026 Gazette (2026-08-20.437).',
+      }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Bestavaripeta', { note: 'Alias: Bestawaripeta. 19 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Racherla', { note: '14 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Komarolu', { note: '14 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Cumbum', { note: '14 GPs per G.O.Ms.No.32 (2 Rurban).' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Ardhaveedu', { note: '15 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Markapuram', {
+        classification: 'urban_mixed',
+        ulbName: 'Markapuram Municipality',
+        expectedWards: 40,
+        status: 'IMPLEMENTED',
+        note: 'District HQ; 40 wards per Sep 2026 Gazette (2026-09-14.554). 24 GPs per G.O.Ms.No.32.',
+      }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Tarlupadu', { note: 'Alias: Tarlapadu. 16 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Yerragondapalem', { note: '18 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Pullalacheruvu', { note: '19 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Tripuranthakam', { note: '24 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Dornala', { note: '14 GPs per G.O.Ms.No.32; forest-edge legal check advised.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Peddaaraveedu', { note: 'Alias: Peddaraveedu. 19 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Podili', {
+        classification: 'urban_mixed',
+        ulbName: 'Podili Nagar Panchayat',
+        expectedWards: 28,
+        status: 'IMPLEMENTED',
+        note: '28 wards per Nov 2026 Gazette (2026-11-02.1011). 16 GPs per G.O.Ms.No.32.',
+      }),
+      mkMandal('markapuram', 'markapuram-division', 'Markapuram Revenue Division', 'Konakanamitla', { note: 'Alias: Konakanamittla. 26 GPs per G.O.Ms.No.32.' }),
+      // Kanigiri Division (6)
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Hanumanthunipadu', { note: 'Alias: H. M. Padu. 23 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Veligandla', { note: '21 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Kanigiri', {
+        classification: 'urban_mixed',
+        ulbName: 'Kanigiri Municipality',
+        expectedWards: 32,
+        status: 'IMPLEMENTED',
+        note: 'Kanigiri Rev. Div. HQ; 32 wards per Aug 2026 Gazette (2026-08-22.463). 25 GPs per G.O.Ms.No.32.',
+      }),
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Pedacherlopalle', { note: 'Alias: Pedacherlo Palle. 18 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Chandrasekharapuram', { note: 'Alias: C. S. Puram. 23 GPs per G.O.Ms.No.32.' }),
+      mkMandal('markapuram', 'kanigiri-division', 'Kanigiri Revenue Division', 'Pamur', { note: '25 GPs per G.O.Ms.No.32.' }),
+    ],
+    ulbs: [
+      {
+        id: 'mkp-markapuram',
+        name: 'Markapuram Municipality',
+        category: 'municipality',
+        divisionName: 'Markapuram',
+        mandalName: 'Markapuram',
+        expectedWards: 40,
+        gazetteRef: 'AP Gazette Weekly 2026-09-14.554',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-09-14.554/',
+        status: 'IMPLEMENTED',
+        coords: { lat: 15.7377, lng: 79.2693 },
+      },
+      {
+        id: 'mkp-giddalur',
+        name: 'Giddalur Municipality',
+        category: 'municipality',
+        divisionName: 'Markapuram',
+        mandalName: 'Giddalur',
+        expectedWards: 28,
+        gazetteRef: 'AP Gazette Weekly 2026-08-20.437',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-08-20.437/',
+        status: 'IMPLEMENTED',
+      },
+      {
+        id: 'mkp-kanigiri',
+        name: 'Kanigiri Municipality',
+        category: 'municipality',
+        divisionName: 'Kanigiri',
+        mandalName: 'Kanigiri',
+        expectedWards: 32,
+        gazetteRef: 'AP Gazette Weekly 2026-08-22.463',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_weekly.2026-08-22.463/',
+        status: 'IMPLEMENTED',
+      },
+      {
+        id: 'mkp-podili',
+        name: 'Podili Nagar Panchayat',
+        category: 'nagar_panchayat',
+        divisionName: 'Markapuram',
+        mandalName: 'Podili',
+        expectedWards: 28,
+        gazetteRef: 'AP Gazette Extraordinary 2026-11-02.1011',
+        gazetteUrl: 'https://egazette.servantsofknowledge.in/details/in.gazette.andhra_extraordinary.2026-11-02.1011/pdf/',
+        status: 'IMPLEMENTED',
+      },
+    ],
+  },
+];

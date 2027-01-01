@@ -1,0 +1,6 @@
+{
+  "name": "Ajarealventures",
+  "description": "Verified residential plots, gated community villas, high-rise apartments, duplex homes, commercial spaces, and managed farmland across Andhra Pradesh and Telangana.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
