@@ -37,7 +37,7 @@ export interface CityHub {
 
 export const BUSINESS_INFO = {
   brand: 'Ajarealventures',
-  domain: 'Ajarealventures.com',
+  domain: 'aparealventures.com',
   phoneDisplay: '+91 95028 68829',
   phoneHref: 'tel:+919502868829',
   whatsappDigits: '919502868829',

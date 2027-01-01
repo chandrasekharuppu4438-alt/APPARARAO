@@ -57,7 +57,7 @@ export interface FaqEntry {
 export const SITE = {
   brand: 'Ajarealventures',
   subBrand: 'ANDHRA PRADESH & TELANGANA',
-  domain: 'Ajarealventures.com',
+  domain: 'aparealventures.com',
   phoneDisplay: '+91 95028 68829',
   phoneHref: 'tel:+919502868829',
   whatsappDigits: '919502868829',

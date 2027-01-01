@@ -3,8 +3,8 @@ import {
   APIProvider,
   InfoWindow,
   Map as GoogleMap,
-  Pin,
 } from '@vis.gl/react-google-maps';
+import { MapErrorBoundary } from './MapErrorBoundary';
 import {
   addDoc,
   collection,
@@ -195,6 +195,7 @@ export function District360View({
   // Map selection state (no JS Map() used in this file)
   const [selectedUlbPin, setSelectedUlbPin] = useState<DistrictUlbRecord | null>(null);
   const [hqSelected, setHqSelected] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
 
   // Firestore data scoped to district
   const [properties, setProperties] = useState<DistrictPropertyRow[]>([]);
@@ -1190,31 +1191,34 @@ export function District360View({
               </div>
             ) : (
               <div className="h-[500px] w-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100">
-                <APIProvider apiKey={mapsApiKey}>
+                <MapErrorBoundary label={district.name} coords={district.center}>
+                  <APIProvider apiKey={mapsApiKey}>
                   <GoogleMap
                     defaultCenter={district.center}
                     defaultZoom={district.defaultZoom}
                     mapId="DEMO_MAP_ID"
                     internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
                     gestureHandling="cooperative"
+                    onTilesLoaded={() => setMapReady(true)}
                   >
-                    <AdvancedMarker
-                      position={district.center}
-                      onClick={() => {
-                        setSelectedUlbPin(null);
-                        setHqSelected(true);
-                      }}
-                    >
-                      <Pin
-                        background="#0B2545"
-                        borderColor="#FFFFFF"
-                        glyphColor="#FBBF24"
-                      />
-                    </AdvancedMarker>
+                    {mapReady && (
+                      <AdvancedMarker
+                        position={district.center}
+                        onClick={() => {
+                          setSelectedUlbPin(null);
+                          setHqSelected(true);
+                        }}
+                      >
+                        <div className="w-7 h-7 rounded-full bg-[#0B2545] border-2 border-white shadow-md flex items-center justify-center text-amber-400">
+                          <MapPin className="w-3.5 h-3.5" />
+                        </div>
+                      </AdvancedMarker>
+                    )}
 
-                    {hqSelected && (
+                    {mapReady && hqSelected && (
                       <InfoWindow
                         position={district.center}
+                        pixelOffset={[0, -24]}
                         onCloseClick={() => setHqSelected(false)}
                       >
                         <div className="p-1 text-xs space-y-1 max-w-[220px]">
@@ -1231,7 +1235,7 @@ export function District360View({
                       </InfoWindow>
                     )}
 
-                    {mappableUlbs.map((u) => (
+                    {mapReady && mappableUlbs.map((u) => (
                       <AdvancedMarker
                         key={u.id}
                         position={u.coords!}
@@ -1240,23 +1244,24 @@ export function District360View({
                           setSelectedUlbPin(u);
                         }}
                       >
-                        <Pin
-                          background={
-                            u.category === 'municipal_corporation'
-                              ? '#DC2626'
-                              : u.category === 'municipality'
-                                ? '#0284C7'
-                                : '#0F766E'
-                          }
-                          borderColor="#FFFFFF"
-                          glyphColor="#FFFFFF"
+                        <div
+                          className="w-4 h-4 rounded-full border-2 border-white shadow-md"
+                          style={{
+                            backgroundColor:
+                              u.category === 'municipal_corporation'
+                                ? '#DC2626'
+                                : u.category === 'municipality'
+                                  ? '#0284C7'
+                                  : '#0F766E',
+                          }}
                         />
                       </AdvancedMarker>
                     ))}
 
-                    {selectedUlbPin && selectedUlbPin.coords && (
+                    {mapReady && selectedUlbPin && selectedUlbPin.coords && (
                       <InfoWindow
                         position={selectedUlbPin.coords}
+                        pixelOffset={[0, -20]}
                         onCloseClick={() => setSelectedUlbPin(null)}
                       >
                         <div className="p-1 text-xs space-y-1.5 max-w-[230px]">
@@ -1287,6 +1292,7 @@ export function District360View({
                     )}
                   </GoogleMap>
                 </APIProvider>
+                </MapErrorBoundary>
               </div>
             )}
 

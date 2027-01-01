@@ -3,7 +3,6 @@ import {
   APIProvider,
   InfoWindow,
   Map,
-  Pin,
   useMap,
 } from '@vis.gl/react-google-maps';
 import { Building2, Crosshair, MapPin, Navigation } from 'lucide-react';
@@ -15,6 +14,7 @@ import {
   type GunturDirection,
   type GunturLocationNode,
 } from '../data/guntur360';
+import { MapErrorBoundary } from './MapErrorBoundary';
 
 export type GunturPropertyCategory =
   | 'Apartments'
@@ -120,6 +120,7 @@ export function GunturCityMap({
 }: GunturCityMapProps) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
   const [selectedLoc, setSelectedLoc] = useState<GunturLocationNode | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [selectedProp, setSelectedProp] = useState<GunturPropertyListing | null>(null);
   const [showProperties, setShowProperties] = useState(!pickerMode);
 
@@ -240,7 +241,8 @@ export function GunturCityMap({
       <div
         className={`w-full ${heightClass} rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100`}
       >
-        <APIProvider apiKey={apiKey}>
+        <MapErrorBoundary label="Guntur 360° Map" coords={DEFAULT_CENTER}>
+          <APIProvider apiKey={apiKey}>
           <Map
             defaultCenter={DEFAULT_CENTER}
             defaultZoom={12}
@@ -248,6 +250,7 @@ export function GunturCityMap({
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             gestureHandling="cooperative"
             disableDefaultUI={false}
+            onTilesLoaded={() => setMapReady(true)}
             onClick={(e) => {
               if (pickerMode && onPickCoords && e.detail.latLng) {
                 onPickCoords({
@@ -259,13 +262,15 @@ export function GunturCityMap({
           >
             <MapAutoFocus target={focusTarget.center} zoom={focusTarget.zoom} />
 
-            {pickerMode && pickedCoords && (
+            {mapReady && pickerMode && pickedCoords && (
               <AdvancedMarker position={pickedCoords} title="Selected Property Location">
-                <Pin background="#F59E0B" borderColor="#78350F" glyphColor="#FFFFFF" scale={1.25} />
+                <div className="w-7 h-7 rounded-full bg-amber-500 border-2 border-amber-950 shadow-md flex items-center justify-center text-white">
+                  <MapPin className="w-3.5 h-3.5" />
+                </div>
               </AdvancedMarker>
             )}
 
-            {mappableLocations.map((loc) => (
+            {mapReady && mappableLocations.map((loc) => (
               <AdvancedMarker
                 key={loc.id}
                 position={{ lat: loc.lat!, lng: loc.lng! }}
@@ -276,20 +281,22 @@ export function GunturCityMap({
                   setSelectedLoc(loc);
                 }}
               >
-                <Pin
-                  background={getDirColor(loc)}
-                  borderColor={
-                    loc.corporationClass === 'GREATER_GUNTUR_PROPERTY_MARKET'
-                      ? '#F59E0B'
-                      : '#FFFFFF'
-                  }
-                  glyphColor="#FFFFFF"
-                  scale={focusLocation?.id === loc.id ? 1.2 : 0.88}
+                <div
+                  className={`rounded-full border-2 shadow-md transition-transform ${
+                    focusLocation?.id === loc.id ? 'w-5 h-5 scale-110' : 'w-3.5 h-3.5'
+                  }`}
+                  style={{
+                    backgroundColor: getDirColor(loc),
+                    borderColor:
+                      loc.corporationClass === 'GREATER_GUNTUR_PROPERTY_MARKET'
+                        ? '#F59E0B'
+                        : '#FFFFFF',
+                  }}
                 />
               </AdvancedMarker>
             ))}
 
-            {mappableProperties.map((prop) => (
+            {mapReady && mappableProperties.map((prop) => (
               <AdvancedMarker
                 key={`gtr-prop-${prop.id}`}
                 position={{ lat: prop.lat!, lng: prop.lng! }}
@@ -299,18 +306,14 @@ export function GunturCityMap({
                   setSelectedProp(prop);
                 }}
               >
-                <Pin
-                  background="#16A34A"
-                  borderColor="#052E16"
-                  glyphColor="#FFFFFF"
-                  scale={0.85}
-                />
+                <div className="w-4 h-4 rounded-full bg-green-600 border-2 border-green-950 shadow-sm" />
               </AdvancedMarker>
             ))}
 
-            {selectedLoc && selectedLoc.lat !== undefined && selectedLoc.lng !== undefined && (
+            {mapReady && selectedLoc && selectedLoc.lat !== undefined && selectedLoc.lng !== undefined && (
               <InfoWindow
                 position={{ lat: selectedLoc.lat, lng: selectedLoc.lng }}
+                pixelOffset={[0, -20]}
                 onCloseClick={() => setSelectedLoc(null)}
               >
                 <div className="p-1 max-w-[255px] text-slate-900 space-y-1.5">
@@ -352,9 +355,10 @@ export function GunturCityMap({
               </InfoWindow>
             )}
 
-            {selectedProp && selectedProp.lat !== undefined && selectedProp.lng !== undefined && (
+            {mapReady && selectedProp && selectedProp.lat !== undefined && selectedProp.lng !== undefined && (
               <InfoWindow
                 position={{ lat: selectedProp.lat, lng: selectedProp.lng }}
+                pixelOffset={[0, -20]}
                 onCloseClick={() => setSelectedProp(null)}
               >
                 <div className="p-1 max-w-[235px] text-slate-900 space-y-1">
@@ -374,6 +378,7 @@ export function GunturCityMap({
             )}
           </Map>
         </APIProvider>
+        </MapErrorBoundary>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">

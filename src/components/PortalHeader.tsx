@@ -55,7 +55,8 @@ export type RouteView =
       tab?: 'explorer' | 'wards' | 'audit' | 'register' | 'admin';
     }
   | { page: 'regionalLocality'; citySlug: string; slug: string }
-  | { page: 'district360'; districtSlug: string; tab?: DistrictTab };
+  | { page: 'district360'; districtSlug: string; tab?: DistrictTab }
+  | { page: 'portal' };
 
 interface PortalHeaderProps {
   route: RouteView;
@@ -305,6 +306,14 @@ export function PortalHeader({ route, onNavigate }: PortalHeaderProps) {
             className={linkCls(route.page === 'contact')}
           >
             Contact
+          </button>
+
+          <button
+            type="button"
+            onClick={() => go({ page: 'portal' })}
+            className={linkCls(route.page === 'portal')}
+          >
+            Staff Login
           </button>
         </nav>
 
@@ -614,6 +623,7 @@ export function PortalHeader({ route, onNavigate }: PortalHeaderProps) {
               { label: `Locations Directory (${ALL_LOCALITIES.length})`, target: { page: 'locations' } },
               { label: 'Gallery', target: { page: 'gallery' } },
               { label: 'Contact', target: { page: 'contact' } },
+              { label: 'Staff & Management Login (9 Ranks)', target: { page: 'portal' } },
             ] as { label: string; target: RouteView }[]
           ).map((item) => (
             <button

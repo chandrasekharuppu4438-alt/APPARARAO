@@ -15,12 +15,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  activeFirebaseProjectId,
   auth,
   BOOTSTRAP_ADMIN_EMAIL,
   db,
   googleProvider,
-  handleFirestoreError,
-  OperationType,
 } from '../lib/firebase';
 
 interface FirebaseContextValue {
@@ -104,10 +103,29 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        const proj = activeFirebaseProjectId || 'your Firebase project';
+        setSignInError(
+          `Domain "${host}" is not authorized for Google Sign-In in Firebase project "${proj}". Open Firebase Console → Authentication → Settings → Authorized domains and add "${host}".`
+        );
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        setSignInError('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Unable to sign in with Google.';
       setSignInError(msg);
-      handleFirestoreError(err, OperationType.GET, 'auth/google-popup');
+      console.warn('Google sign-in failed:', code || msg);
     }
   };
 

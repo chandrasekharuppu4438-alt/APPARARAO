@@ -4,14 +4,13 @@ import {
   AdvancedMarker,
   InfoWindow,
   Map as GoogleMap,
-  Pin,
-  useAdvancedMarkerRef,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { ExternalLink, MapPin, Navigation } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { SITE } from '../data/directory';
+import { MapErrorBoundary } from './MapErrorBoundary';
 
 const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
 
@@ -42,7 +41,7 @@ function isQuotaError(err: unknown): boolean {
 function InnerCityMap({ query, label }: { query?: string; label?: string }) {
   const map = useMap();
   const placesLib = useMapsLibrary('places');
-  const [markerRef, markerEl] = useAdvancedMarkerRef();
+  const [mapReady, setMapReady] = useState(false);
   const [pin, setPin] = useState<TargetPin>(OFFICE_PIN);
   const [infoOpen, setInfoOpen] = useState(true);
   const cacheRef = useRef<Record<string, TargetPin>>({});
@@ -126,23 +125,28 @@ function InnerCityMap({ query, label }: { query?: string; label?: string }) {
       streetViewControl={false}
       mapTypeControl={false}
       className="w-full h-full"
+      onTilesLoaded={() => setMapReady(true)}
     >
-      <AdvancedMarker
-        ref={markerRef}
-        position={pin.position}
-        title={pin.title}
-        onClick={() => setInfoOpen(true)}
-      >
-        <Pin
-          background={pin.isOffice ? '#0B2545' : '#0284C7'}
-          borderColor="#FFFFFF"
-          glyphColor="#FFFFFF"
-        />
-      </AdvancedMarker>
+      {mapReady && (
+        <AdvancedMarker
+          position={pin.position}
+          title={pin.title}
+          onClick={() => setInfoOpen(true)}
+        >
+          <div
+            className={`w-8 h-8 rounded-full border-2 border-white shadow-md flex items-center justify-center text-white ${
+              pin.isOffice ? 'bg-[#0B2545]' : 'bg-[#0284C7]'
+            }`}
+          >
+            <MapPin className="w-4 h-4" />
+          </div>
+        </AdvancedMarker>
+      )}
 
-      {infoOpen && markerEl && (
+      {mapReady && infoOpen && (
         <InfoWindow
-          anchor={markerEl}
+          position={pin.position}
+          pixelOffset={[0, -36]}
           onCloseClick={() => setInfoOpen(false)}
           maxWidth={260}
         >
@@ -194,9 +198,11 @@ export function SingleLocationMap({
       className={`w-full ${heightClass} rounded-xl overflow-hidden border border-slate-200 bg-slate-100`}
     >
       {MAPS_API_KEY && !quotaHit ? (
-        <APIProvider apiKey={MAPS_API_KEY} language="en" region="IN">
-          <InnerCityMap query={query} label={label} />
-        </APIProvider>
+        <MapErrorBoundary label={label} coords={SITE.officeCoords}>
+          <APIProvider apiKey={MAPS_API_KEY} language="en" region="IN">
+            <InnerCityMap query={query} label={label} />
+          </APIProvider>
+        </MapErrorBoundary>
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-slate-50 to-slate-100">
           <div className="w-11 h-11 rounded-full bg-[#0284C7]/10 text-[#0284C7] flex items-center justify-center mb-3">

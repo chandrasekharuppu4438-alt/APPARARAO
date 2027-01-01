@@ -3,7 +3,6 @@ import {
   APIProvider,
   InfoWindow,
   Map,
-  Pin,
   useMap,
 } from '@vis.gl/react-google-maps';
 import { Building2, MapPin, Navigation } from 'lucide-react';
@@ -15,6 +14,7 @@ import {
   type VjaPropertyListing,
 } from '../data/vijayawada360';
 import { SITE } from '../data/directory';
+import { MapErrorBoundary } from './MapErrorBoundary';
 
 interface VijayawadaCityMapProps {
   locations: VjaLocationNode[];
@@ -57,6 +57,7 @@ export function VijayawadaCityMap({
 }: VijayawadaCityMapProps) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
   const [selectedLoc, setSelectedLoc] = useState<VjaLocationNode | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [selectedProp, setSelectedProp] = useState<VjaPropertyListing | null>(null);
   const [showProperties, setShowProperties] = useState(true);
 
@@ -152,7 +153,8 @@ export function VijayawadaCityMap({
       <div
         className={`w-full ${heightClass} rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100`}
       >
-        <APIProvider apiKey={apiKey}>
+        <MapErrorBoundary label="Vijayawada 360° Map" coords={DEFAULT_CENTER}>
+          <APIProvider apiKey={apiKey}>
           <Map
             defaultCenter={DEFAULT_CENTER}
             defaultZoom={12}
@@ -160,24 +162,24 @@ export function VijayawadaCityMap({
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             gestureHandling="cooperative"
             disableDefaultUI={false}
+            onTilesLoaded={() => setMapReady(true)}
           >
             <MapAutoFocus target={focusTarget.center} zoom={focusTarget.zoom} />
 
             {/* Head Office Marker */}
-            <AdvancedMarker
-              position={SITE.officeCoords}
-              title="Ajarealventures Head Office (Vijayawada)"
-            >
-              <Pin
-                background="#F59E0B"
-                borderColor="#78350F"
-                glyphColor="#FFFFFF"
-                scale={1.25}
-              />
-            </AdvancedMarker>
+            {mapReady && (
+              <AdvancedMarker
+                position={SITE.officeCoords}
+                title="Ajarealventures Head Office (Vijayawada)"
+              >
+                <div className="w-7 h-7 rounded-full bg-amber-500 border-2 border-amber-950 shadow-md flex items-center justify-center text-white">
+                  <MapPin className="w-3.5 h-3.5" />
+                </div>
+              </AdvancedMarker>
+            )}
 
             {/* Locality Markers */}
-            {mappableLocations.map((loc) => (
+            {mapReady && mappableLocations.map((loc) => (
               <AdvancedMarker
                 key={loc.id}
                 position={{ lat: loc.lat!, lng: loc.lng! }}
@@ -187,17 +189,17 @@ export function VijayawadaCityMap({
                   setSelectedLoc(loc);
                 }}
               >
-                <Pin
-                  background={getDirectionColor(loc.direction)}
-                  borderColor="#FFFFFF"
-                  glyphColor="#FFFFFF"
-                  scale={focusLocation?.id === loc.id ? 1.2 : 0.9}
+                <div
+                  className={`rounded-full border-2 border-white shadow-md transition-transform ${
+                    focusLocation?.id === loc.id ? 'w-5 h-5 scale-110' : 'w-3.5 h-3.5'
+                  }`}
+                  style={{ backgroundColor: getDirectionColor(loc.direction) }}
                 />
               </AdvancedMarker>
             ))}
 
             {/* Registered Property Markers */}
-            {mappableProperties.map((prop) => (
+            {mapReady && mappableProperties.map((prop) => (
               <AdvancedMarker
                 key={`prop-${prop.id}`}
                 position={{ lat: prop.lat!, lng: prop.lng! }}
@@ -207,18 +209,14 @@ export function VijayawadaCityMap({
                   setSelectedProp(prop);
                 }}
               >
-                <Pin
-                  background="#16A34A"
-                  borderColor="#052E16"
-                  glyphColor="#FFFFFF"
-                  scale={0.85}
-                />
+                <div className="w-4 h-4 rounded-full bg-green-600 border-2 border-green-950 shadow-sm" />
               </AdvancedMarker>
             ))}
 
-            {selectedLoc && selectedLoc.lat !== undefined && selectedLoc.lng !== undefined && (
+            {mapReady && selectedLoc && selectedLoc.lat !== undefined && selectedLoc.lng !== undefined && (
               <InfoWindow
                 position={{ lat: selectedLoc.lat, lng: selectedLoc.lng }}
+                pixelOffset={[0, -20]}
                 onCloseClick={() => setSelectedLoc(null)}
               >
                 <div className="p-1 max-w-[230px] text-slate-900 space-y-1.5">
@@ -256,9 +254,10 @@ export function VijayawadaCityMap({
               </InfoWindow>
             )}
 
-            {selectedProp && selectedProp.lat !== undefined && selectedProp.lng !== undefined && (
+            {mapReady && selectedProp && selectedProp.lat !== undefined && selectedProp.lng !== undefined && (
               <InfoWindow
                 position={{ lat: selectedProp.lat, lng: selectedProp.lng }}
+                pixelOffset={[0, -20]}
                 onCloseClick={() => setSelectedProp(null)}
               >
                 <div className="p-1 max-w-[230px] text-slate-900 space-y-1">
@@ -278,6 +277,7 @@ export function VijayawadaCityMap({
             )}
           </Map>
         </APIProvider>
+        </MapErrorBoundary>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://ajarealventures.com/sitemap.xml
+Sitemap: https://aparealventures.com/sitemap.xml

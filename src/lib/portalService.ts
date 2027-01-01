@@ -1,0 +1,654 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  calculateTransactionAllocations,
+  COMMISSION_POLICY_CONFIG,
+  DEFAULT_PERFORMANCE_TARGETS,
+  DEFAULT_PROMOTION_RULES,
+  generateSampleOrganization,
+  resolveReportingChainSnapshot,
+  type ChainSnapshotSlot,
+  type CommissionAllocationRow,
+  type DesignationCode,
+  type EmployeeRecord,
+  type PerformanceTargetConfig,
+  type PromotionApplicationRecord,
+  type PromotionRule,
+  type PropertySaleRecord,
+  type SaleStage,
+} from '../data/promotionCommissionPolicy';
+import { db, handleFirestoreError, OperationType } from './firebase';
+
+export interface CommissionTransactionDoc {
+  id: string;
+  saleId: string;
+  saleReference: string;
+  propertyTitle: string;
+  sellerEmployeeId: string;
+  sellerName: string;
+  totalPool: number;
+  allocatedToManagers: number;
+  vacantUnallocated: number;
+  paidTotal: number;
+  approvedUnpaidTotal: number;
+  pendingTotal: number;
+  reconciled: boolean;
+  status: 'calculated' | 'approved' | 'paid' | 'reversed';
+  chainSnapshot: ChainSnapshotSlot[];
+  createdAt?: string;
+}
+
+export interface UnallocatedLedgerDoc {
+  id: string;
+  saleId: string;
+  saleReference: string;
+  designation: string;
+  amount: number;
+  status: 'held' | 'reassigned' | 'adjusted';
+  note: string;
+  createdAt: string;
+}
+
+export interface AuditLogDoc {
+  id: string;
+  category: string;
+  action: string;
+  actorEmail: string;
+  createdAt: string;
+}
+
+export interface PortalNotificationDoc {
+  id: string;
+  employeeId: string;
+  title: string;
+  message: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface PortalDataset {
+  employees: EmployeeRecord[];
+  rules: PromotionRule[];
+  targets: PerformanceTargetConfig[];
+  sales: PropertySaleRecord[];
+  applications: PromotionApplicationRecord[];
+  transactions: CommissionTransactionDoc[];
+  allocations: CommissionAllocationRow[];
+  unallocatedLedger: UnallocatedLedgerDoc[];
+  auditLogs: AuditLogDoc[];
+  notifications: PortalNotificationDoc[];
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+export async function loadMyEmployeeByEmail(
+  email: string,
+  authUid?: string
+): Promise<EmployeeRecord | null> {
+  try {
+    const q1 = query(
+      collection(db, 'employees'),
+      where('email', '==', email),
+      limit(1)
+    );
+    const snap1 = await getDocs(q1);
+    if (!snap1.empty) return snap1.docs[0].data() as EmployeeRecord;
+    if (authUid) {
+      const q2 = query(
+        collection(db, 'employees'),
+        where('authUid', '==', authUid),
+        limit(1)
+      );
+      const snap2 = await getDocs(q2);
+      if (!snap2.empty) return snap2.docs[0].data() as EmployeeRecord;
+    }
+    return null;
+  } catch (err) {
+    console.warn('Could not load employee profile:', err);
+    return null;
+  }
+}
+
+export async function loadAdminPortalDataset(): Promise<PortalDataset> {
+  const safeList = async <T,>(colName: string, maxRows = 200): Promise<T[]> => {
+    try {
+      const snap = await getDocs(query(collection(db, colName), limit(maxRows)));
+      return snap.docs.map((d) => ({ ...(d.data() as T) }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, colName);
+    }
+  };
+
+  const [
+    employees,
+    rulesRaw,
+    targetsRaw,
+    sales,
+    applications,
+    transactions,
+    allocations,
+    unallocatedLedger,
+    auditLogs,
+    notifications,
+  ] = await Promise.all([
+    safeList<EmployeeRecord>('employees', 250),
+    safeList<PromotionRule>('promotion_rules', 20),
+    safeList<PerformanceTargetConfig>('performance_targets', 20),
+    safeList<PropertySaleRecord>('sales_records', 200),
+    safeList<PromotionApplicationRecord>('promotion_applications', 200),
+    safeList<CommissionTransactionDoc>('commission_transactions', 200),
+    safeList<CommissionAllocationRow>('commission_allocations', 500),
+    safeList<UnallocatedLedgerDoc>('unallocated_ledger', 200),
+    safeList<AuditLogDoc>('audit_logs', 150),
+    safeList<PortalNotificationDoc>('portal_notifications', 150),
+  ]);
+
+  const rules = rulesRaw.length > 0 ? rulesRaw : DEFAULT_PROMOTION_RULES;
+  const targets = targetsRaw.length > 0 ? targetsRaw : DEFAULT_PERFORMANCE_TARGETS;
+
+  auditLogs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  notifications.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  return {
+    employees,
+    rules,
+    targets,
+    sales,
+    applications,
+    transactions,
+    allocations,
+    unallocatedLedger,
+    auditLogs,
+    notifications,
+  };
+}
+
+export async function requestEmployeeRegistration(payload: {
+  authUid: string;
+  email: string;
+  name: string;
+  phone: string;
+}): Promise<EmployeeRecord> {
+  const empId = `ARV-REQ-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const record: EmployeeRecord = {
+    employeeId: empId,
+    authUid: payload.authUid,
+    email: payload.email.trim().toLowerCase(),
+    name: payload.name.trim().slice(0, 120),
+    phone: payload.phone.trim().slice(0, 30),
+    designation: 'MM',
+    reportingManagerId: null,
+    reportingVerified: false,
+    department: 'Sales & Marketing',
+    status: 'pending',
+    joiningDate: new Date().toISOString().slice(0, 10),
+    personalSalesCount: 0,
+    personalSalesVolume: 0,
+    revenueContribution: 0,
+    businessDevCount: 0,
+    performanceScore: 0,
+    customerSatisfactionScore: 0,
+    complianceCleared: false,
+    consistencyMet: false,
+    salesRecordsVerified: false,
+  };
+  try {
+    await setDoc(doc(db, 'employees', empId), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return record;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `employees/${empId}`);
+  }
+}
+
+export async function saveEmployeeByAdmin(
+  record: EmployeeRecord,
+  actorEmail: string,
+  previousManagerId?: string | null
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'employees', record.employeeId);
+    batch.set(
+      ref,
+      {
+        ...record,
+        email: record.email.trim().toLowerCase(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (previousManagerId !== undefined && previousManagerId !== record.reportingManagerId) {
+      const hId = makeId('hier');
+      batch.set(doc(db, 'management_hierarchy', hId), {
+        id: hId,
+        category: 'hierarchy_change',
+        action: `${record.employeeId} reporting manager changed from ${previousManagerId || 'NONE'} to ${record.reportingManagerId || 'NONE'}`,
+        actorEmail,
+        createdAt: nowIso(),
+      });
+    }
+
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'employee',
+      action: `Saved ${record.employeeId} (${record.name}) · ${record.designation} · ${record.status}`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `employees/${record.employeeId}`);
+  }
+}
+
+export async function savePromotionRules(rules: PromotionRule[], actorEmail: string): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    for (const r of rules) {
+      batch.set(doc(db, 'promotion_rules', r.id), r);
+    }
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'promotion_rules',
+      action: `Updated ${rules.length} promotion count rules`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'promotion_rules');
+  }
+}
+
+export async function savePerformanceTarget(
+  target: PerformanceTargetConfig,
+  actorEmail: string
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'performance_targets', target.designation), {
+      ...target,
+      id: target.designation,
+    });
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'performance_target',
+      action: `Updated targets for ${target.designation} (period: ${target.evaluationPeriod || 'unset'})`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `performance_targets/${target.designation}`);
+  }
+}
+
+export async function seedSampleOrganizationData(actorEmail: string): Promise<void> {
+  const { employees, sales } = generateSampleOrganization();
+  try {
+    const batch = writeBatch(db);
+    for (const emp of employees) {
+      batch.set(doc(db, 'employees', emp.employeeId), {
+        ...emp,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const r of DEFAULT_PROMOTION_RULES) {
+      batch.set(doc(db, 'promotion_rules', r.id), r);
+    }
+    batch.set(doc(db, 'commission_rules', 'official_v1'), COMMISSION_POLICY_CONFIG);
+    for (const sale of sales) {
+      batch.set(doc(db, 'sales_records', sale.id), sale);
+    }
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'seed',
+      action: `Seeded sample 9-rank hierarchy (${employees.length} employees, ${sales.length} sample sales)`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'employees/seed');
+  }
+}
+
+export async function createOrUpdateSaleRecord(
+  sale: PropertySaleRecord,
+  actorEmail: string
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'sales_records', sale.id), sale, { merge: true });
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'sale',
+      action: `Saved sale ${sale.referenceNo} · stage=${sale.stage} · base=₹${sale.commissionBase}`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `sales_records/${sale.id}`);
+  }
+}
+
+export async function updateSaleStage(
+  saleId: string,
+  stage: SaleStage,
+  actorEmail: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'sales_records', saleId), { stage });
+    const logId = makeId('log');
+    await setDoc(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'sale_stage',
+      action: `Sale ${saleId} moved to stage "${stage}"`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `sales_records/${saleId}`);
+  }
+}
+
+/**
+ * Generates commission allocations ONLY for verified, completed sales,
+ * strictly preventing duplicate generation per sale ID.
+ * Captures an immutable transaction-time hierarchy snapshot.
+ */
+export async function generateCommissionForSale(
+  sale: PropertySaleRecord,
+  allEmployees: EmployeeRecord[],
+  actorEmail: string
+): Promise<CommissionTransactionDoc> {
+  if (sale.stage !== 'completed') {
+    throw new Error('Commission can only be generated after property sale completion.');
+  }
+  if (sale.commissionGenerated) {
+    throw new Error(`Commission already generated for ${sale.referenceNo} (duplicate blocked).`);
+  }
+
+  const seller = allEmployees.find((e) => e.employeeId === sale.sellerEmployeeId);
+  if (!seller) {
+    throw new Error(`Seller employee ${sale.sellerEmployeeId} not found.`);
+  }
+
+  const chainSnapshot = resolveReportingChainSnapshot(seller, allEmployees);
+  const calc = calculateTransactionAllocations(sale, chainSnapshot);
+
+  const txDoc: CommissionTransactionDoc = {
+    id: `TX_${sale.id}`,
+    saleId: sale.id,
+    saleReference: sale.referenceNo,
+    propertyTitle: sale.propertyTitle,
+    sellerEmployeeId: sale.sellerEmployeeId,
+    sellerName: sale.sellerName,
+    totalPool: calc.totalPool,
+    allocatedToManagers: calc.allocatedToManagers,
+    vacantUnallocated: calc.vacantUnallocated,
+    paidTotal: 0,
+    approvedUnpaidTotal: 0,
+    pendingTotal: calc.allocatedToManagers,
+    reconciled: calc.reconciled,
+    status: 'calculated',
+    chainSnapshot,
+    createdAt: nowIso(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'commission_transactions', txDoc.id), txDoc);
+    batch.update(doc(db, 'sales_records', sale.id), { commissionGenerated: true });
+
+    for (const row of calc.allocations) {
+      batch.set(doc(db, 'commission_allocations', row.id), row);
+      if (row.isVacant) {
+        const ledgerDoc: UnallocatedLedgerDoc = {
+          id: `UL_${row.id}`,
+          saleId: sale.id,
+          saleReference: sale.referenceNo,
+          designation: row.designation,
+          amount: row.amount,
+          status: 'held',
+          note: `Vacant ${row.designation} share retained in company ledger (no auto-redistribution).`,
+          createdAt: nowIso(),
+        };
+        batch.set(doc(db, 'unallocated_ledger', ledgerDoc.id), ledgerDoc);
+      }
+    }
+
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'commission_generated',
+      action: `Generated ₹${calc.totalPool} pool for ${sale.referenceNo} (Allocated ₹${calc.allocatedToManagers}, Unallocated ₹${calc.vacantUnallocated})`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+
+    await batch.commit();
+    return txDoc;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `commission_transactions/${txDoc.id}`);
+  }
+}
+
+export async function approveAndPayAllocation(
+  allocation: CommissionAllocationRow,
+  tx: CommissionTransactionDoc,
+  action: 'approve' | 'pay_full',
+  paymentRef: string,
+  actorEmail: string
+): Promise<void> {
+  if (allocation.isVacant) {
+    throw new Error('Vacant management shares stay in the unallocated ledger and cannot be paid directly.');
+  }
+  if (action === 'pay_full' && allocation.status !== 'approved') {
+    throw new Error('Finance approval is required before full payment release.');
+  }
+  if (allocation.status === 'paid') {
+    throw new Error('Duplicate payment blocked: allocation is already paid.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const allocRef = doc(db, 'commission_allocations', allocation.id);
+    const txRef = doc(db, 'commission_transactions', tx.id);
+
+    if (action === 'approve') {
+      batch.update(allocRef, { status: 'approved' });
+      batch.update(txRef, {
+        pendingTotal: Math.max(0, tx.pendingTotal - allocation.amount),
+        approvedUnpaidTotal: tx.approvedUnpaidTotal + allocation.amount,
+        status: 'approved',
+      });
+    } else {
+      const paidAt = nowIso();
+      batch.update(allocRef, { status: 'paid', paymentRef, paidAt });
+      const newPaid = tx.paidTotal + allocation.amount;
+      batch.update(txRef, {
+        approvedUnpaidTotal: Math.max(0, tx.approvedUnpaidTotal - allocation.amount),
+        paidTotal: newPaid,
+        status: newPaid >= tx.allocatedToManagers ? 'paid' : 'approved',
+      });
+      const payId = makeId('pay');
+      batch.set(doc(db, 'commission_payments', payId), {
+        id: payId,
+        category: 'full_payment',
+        action: `Paid full ₹${allocation.amount} to ${allocation.employeeId} (${allocation.designation}) · Ref: ${paymentRef}`,
+        actorEmail,
+        createdAt: paidAt,
+      });
+      if (allocation.employeeId) {
+        const notifId = makeId('notif');
+        batch.set(doc(db, 'portal_notifications', notifId), {
+          id: notifId,
+          employeeId: allocation.employeeId,
+          title: `Commission Paid: ₹${allocation.amount}`,
+          message: `Full ${allocation.designation} payout (${allocation.individualPct}%) released for ${allocation.saleReference}. Ref: ${paymentRef}.`,
+          read: false,
+          createdAt: paidAt,
+        });
+      }
+    }
+
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: action === 'approve' ? 'commission_approve' : 'commission_pay',
+      action: `${action === 'approve' ? 'Approved' : 'Paid full'} ₹${allocation.amount} (${allocation.designation} · ${allocation.saleReference})`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `commission_allocations/${allocation.id}`);
+  }
+}
+
+export async function submitPromotionApplication(
+  employee: EmployeeRecord,
+  toDesignation: DesignationCode,
+  directEligibleCount: number,
+  requiredDirectCount: number
+): Promise<PromotionApplicationRecord> {
+  const id = makeId('promo');
+  const app: PromotionApplicationRecord = {
+    id,
+    employeeId: employee.employeeId,
+    employeeName: employee.name,
+    fromDesignation: employee.designation,
+    toDesignation,
+    reportingManagerId: employee.reportingManagerId,
+    directEligibleCount,
+    requiredDirectCount,
+    performanceScore: employee.performanceScore,
+    status: 'under_review',
+    submittedAt: nowIso(),
+  };
+  try {
+    await setDoc(doc(db, 'promotion_applications', id), app);
+    return app;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `promotion_applications/${id}`);
+  }
+}
+
+export async function decidePromotionApplication(
+  application: PromotionApplicationRecord,
+  decision: 'manager_verified' | 'approve_and_promote' | 'reject',
+  note: string,
+  actorEmail: string
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    const decidedAt = nowIso();
+    const appRef = doc(db, 'promotion_applications', application.id);
+
+    if (decision === 'manager_verified') {
+      batch.update(appRef, {
+        status: 'manager_verified',
+        reviewedBy: actorEmail,
+        decisionNote: note,
+      });
+    } else if (decision === 'reject') {
+      batch.update(appRef, {
+        status: 'rejected',
+        reviewedBy: actorEmail,
+        decisionNote: note || 'Requirements not satisfied',
+        decidedAt,
+      });
+      const notifId = makeId('notif');
+      batch.set(doc(db, 'portal_notifications', notifId), {
+        id: notifId,
+        employeeId: application.employeeId,
+        title: `Promotion Application Rejected`,
+        message: `Your application for ${application.toDesignation} was rejected: ${note || 'See missing requirements.'}`,
+        read: false,
+        createdAt: decidedAt,
+      });
+    } else {
+      const certNo = `ARV-CERT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      batch.update(appRef, {
+        status: 'promoted',
+        reviewedBy: actorEmail,
+        decisionNote: note || 'Approved & promoted by authorized management.',
+        certificateNo: certNo,
+        decidedAt,
+      });
+      batch.update(doc(db, 'employees', application.employeeId), {
+        designation: application.toDesignation,
+        updatedAt: serverTimestamp(),
+      });
+      const histId = makeId('hist');
+      batch.set(doc(db, 'promotion_history', histId), {
+        id: histId,
+        category: 'promotion_activated',
+        action: `${application.employeeId} promoted ${application.fromDesignation} → ${application.toDesignation} (${certNo})`,
+        actorEmail,
+        createdAt: decidedAt,
+      });
+      const apprId = makeId('appr');
+      batch.set(doc(db, 'promotion_approvals', apprId), {
+        id: apprId,
+        category: 'approval',
+        action: `Approved ${application.id} for ${application.employeeId} · ${note || 'Verified'}`,
+        actorEmail,
+        createdAt: decidedAt,
+      });
+      const notifId = makeId('notif');
+      batch.set(doc(db, 'portal_notifications', notifId), {
+        id: notifId,
+        employeeId: application.employeeId,
+        title: `Congratulations! Promoted to ${application.toDesignation}`,
+        message: `Your new designation (${application.toDesignation}) is officially active. Certificate No: ${certNo}.`,
+        read: false,
+        createdAt: decidedAt,
+      });
+    }
+
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'promotion_decision',
+      action: `Application ${application.id} (${application.employeeId}) → ${decision}`,
+      actorEmail,
+      createdAt: decidedAt,
+    });
+
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `promotion_applications/${application.id}`);
+  }
+}

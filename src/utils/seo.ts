@@ -52,6 +52,8 @@ export function routeToPath(route: RouteView): string {
       return `/locations/${route.citySlug}/${route.slug}`;
     case 'district360':
       return `/districts/${route.districtSlug}`;
+    case 'portal':
+      return '/portal';
     case 'offering':
       return route.citySlug
         ? `/properties/${route.offeringId}/${route.citySlug}`
@@ -67,6 +69,7 @@ export function pathToRoute(pathname: string): RouteView {
   if (clean === '/gallery') return { page: 'gallery' };
   if (clean === '/contact') return { page: 'contact' };
   if (clean === '/locations') return { page: 'locations' };
+  if (clean === '/portal') return { page: 'portal' };
 
   if (clean === '/locations/vijayawada') return { page: 'vja360' };
   if (clean === '/locations/mangalagiri-tadepalli') return { page: 'mtmc360' };
@@ -213,6 +216,9 @@ export function applyRouteSeo(route: RouteView): void {
   } else if (route.page === 'contact') {
     title = `Contact ${SITE.brand} | Book a Free Site Visit`;
     description = `Call or WhatsApp ${SITE.phoneDisplay} to book a guided site visit across ${ALL_LOCALITIES.length} Andhra Pradesh & Telangana hubs. Head office in Vijayawada.`;
+  } else if (route.page === 'portal') {
+    title = `Staff & Management Portal | ${SITE.brand}`;
+    description = `Role-based employee promotion policy, 9-rank hierarchy (Chairman Club to MM), and official commission ledger for ${SITE.brand}.`;
   } else if (route.page === 'locations') {
     title = `All ${ALL_LOCALITIES.length} AP & Telangana Locations | ${SITE.brand}`;
     description = `Search real estate plots, villas, flats & commercial spaces across all ${ALL_LOCALITIES.length} Andhra Pradesh & Telangana cities, municipalities & growth hubs.`;

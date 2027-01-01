@@ -16,6 +16,7 @@ import { Guntur360View, GunturLocalityView } from './components/Guntur360View';
 import { Mtmc360View, MtmcLocalityView } from './components/Mtmc360View';
 import { Regional360View, RegionalLocalityView } from './components/Regional360View';
 import { District360View } from './components/District360View';
+import { PortalWorkspaceView } from './components/PortalWorkspaceView';
 import {
   Vijayawada360View,
   VijayawadaLocalityView,
@@ -148,6 +149,7 @@ export default function App() {
             onNavigate={handleNavigate}
           />
         )}
+        {route.page === 'portal' && <PortalWorkspaceView />}
       </main>
 
       <PortalFooter onNavigate={handleNavigate} />

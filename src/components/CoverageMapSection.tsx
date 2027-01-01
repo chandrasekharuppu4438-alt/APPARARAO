@@ -4,8 +4,6 @@ import {
   AdvancedMarker,
   InfoWindow,
   Map as GoogleMap,
-  Pin,
-  useAdvancedMarkerRef,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
@@ -17,6 +15,7 @@ import {
   buildWhatsAppUrl,
   type CityHub,
 } from '../data/catalog';
+import { MapErrorBoundary } from './MapErrorBoundary';
 
 const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
 
@@ -55,7 +54,7 @@ function InteractiveOfficeMap({ selectedCity, onStatusChange }: InnerMapProps) {
 
   const [target, setTarget] = useState<SelectedMapTarget>(HEAD_OFFICE_TARGET);
   const [infoOpen, setInfoOpen] = useState(true);
-  const [markerRef, markerEl] = useAdvancedMarkerRef();
+  const [mapReady, setMapReady] = useState(false);
 
   // Cache live Places API (New) lookups to avoid redundant billable requests
   const cacheRef = useRef<Record<string, SelectedMapTarget>>({
@@ -160,23 +159,28 @@ function InteractiveOfficeMap({ selectedCity, onStatusChange }: InnerMapProps) {
       streetViewControl={false}
       mapTypeControl={false}
       className="w-full h-full"
+      onTilesLoaded={() => setMapReady(true)}
     >
-      <AdvancedMarker
-        ref={markerRef}
-        position={target.position}
-        title={target.name}
-        onClick={() => setInfoOpen(true)}
-      >
-        <Pin
-          background={target.isHeadOffice ? '#0F5C6E' : '#0F172A'}
-          borderColor="#FFFFFF"
-          glyphColor="#FFFFFF"
-        />
-      </AdvancedMarker>
+      {mapReady && (
+        <AdvancedMarker
+          position={target.position}
+          title={target.name}
+          onClick={() => setInfoOpen(true)}
+        >
+          <div
+            className={`w-8 h-8 rounded-full border-2 border-white shadow-md flex items-center justify-center text-white ${
+              target.isHeadOffice ? 'bg-[#0F5C6E]' : 'bg-[#0F172A]'
+            }`}
+          >
+            <MapPin className="w-4 h-4" />
+          </div>
+        </AdvancedMarker>
+      )}
 
-      {infoOpen && markerEl && (
+      {mapReady && infoOpen && (
         <InfoWindow
-          anchor={markerEl}
+          position={target.position}
+          pixelOffset={[0, -36]}
           onCloseClick={() => setInfoOpen(false)}
           maxWidth={270}
         >
@@ -350,12 +354,17 @@ export function CoverageMapSection() {
           <div className="lg:col-span-7 flex flex-col">
             <div className="relative flex-1 min-h-[380px] sm:min-h-[460px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
               {MAPS_API_KEY && !mapsQuotaHit ? (
-                <APIProvider apiKey={MAPS_API_KEY} language="en" region="IN">
-                  <InteractiveOfficeMap
-                    selectedCity={selectedCity}
-                    onStatusChange={setStatusMessage}
-                  />
-                </APIProvider>
+                <MapErrorBoundary
+                  label={BUSINESS_INFO.officeLabel}
+                  coords={BUSINESS_INFO.officeCoords}
+                >
+                  <APIProvider apiKey={MAPS_API_KEY} language="en" region="IN">
+                    <InteractiveOfficeMap
+                      selectedCity={selectedCity}
+                      onStatusChange={setStatusMessage}
+                    />
+                  </APIProvider>
+                </MapErrorBoundary>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-slate-50 to-slate-100">
                   <div className="w-12 h-12 rounded-full bg-[#0F5C6E]/10 text-[#0F5C6E] flex items-center justify-center mb-4">

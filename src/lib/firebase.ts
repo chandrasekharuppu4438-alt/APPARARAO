@@ -30,14 +30,14 @@ const firebaseConfig: FirebaseAppletConfig = {
 };
 
 const rawDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || localConfig?.firestoreDatabaseId || '').trim();
-const isDefaultDatabase = !rawDatabaseId || rawDatabaseId === 'default' || rawDatabaseId === '(default)';
 
 const app = initializeApp(firebaseConfig);
-export const db = isDefaultDatabase
-  ? getFirestore(app)
-  : getFirestore(app, rawDatabaseId);
+export const db = rawDatabaseId
+  ? getFirestore(app, rawDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export const activeFirebaseProjectId = firebaseConfig.projectId || '';
 export const BOOTSTRAP_ADMIN_EMAIL = 'chandrasekharuppu4438@gmail.com';
 
 export enum OperationType {
