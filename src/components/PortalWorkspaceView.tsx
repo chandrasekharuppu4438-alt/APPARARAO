@@ -1,10 +1,18 @@
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
+  Check,
+  CheckCircle2,
+  Copy,
   Crown,
   FileSpreadsheet,
   GitBranch,
+  KeyRound,
+  Link2,
   LogOut,
+  MailCheck,
+  MailWarning,
   RefreshCw,
   ShieldCheck,
   Table2,
@@ -28,6 +36,7 @@ import {
   generateCommissionForSale,
   loadAdminPortalDataset,
   loadMyEmployeeByEmail,
+  markMyEmailVerified,
   requestEmployeeRegistration,
   saveEmployeeByAdmin,
   savePerformanceTarget,
@@ -58,10 +67,14 @@ export function PortalWorkspaceView({
     user,
     isAdmin,
     signInError,
+    lastRegistration,
+    clearLastRegistration,
     clearSignInError,
     signInWithGoogle,
     signInWithUsernameOrEmail,
     registerWithReferralCode,
+    resendVerificationEmail,
+    refreshEmailVerification,
     signOut,
   } = useFirebase();
   const [activeTab, setActiveTab] = useState<PortalTab>('growth');
@@ -82,12 +95,63 @@ export function PortalWorkspaceView({
   });
   const [myEmployee, setMyEmployee] = useState<EmployeeRecord | null>(null);
   const [previewDesig, setPreviewDesig] = useState<DesignationCode | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [verifyErr, setVerifyErr] = useState<string | null>(null);
 
   // Onboarding fallback if a Google-authenticated user has no employee record yet
   const [reqName, setReqName] = useState('');
   const [reqPhone, setReqPhone] = useState('');
   const [reqBusy, setReqBusy] = useState(false);
   const [reqMsg, setReqMsg] = useState<string | null>(null);
+
+  const copyText = (text: string, key: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 2000);
+    }
+  };
+
+  const makeInviteUrl = (code: string) =>
+    `https://aparealventures.com/STAFF-LOGIN?ref=${encodeURIComponent(code)}`;
+
+  const handleResendVerification = async () => {
+    setVerifyBusy(true);
+    setVerifyErr(null);
+    setVerifyMsg(null);
+    try {
+      await resendVerificationEmail();
+      setVerifyMsg(`Verification email sent to ${user?.email}. Open your inbox and click the link.`);
+    } catch (err) {
+      setVerifyErr(err instanceof Error ? err.message : 'Could not send verification email.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    setVerifyBusy(true);
+    setVerifyErr(null);
+    setVerifyMsg(null);
+    try {
+      const verified = await refreshEmailVerification();
+      if (verified) {
+        if (myEmployee && !myEmployee.emailVerified) {
+          await markMyEmailVerified(myEmployee.employeeId);
+          setMyEmployee((prev) => (prev ? { ...prev, emailVerified: true } : prev));
+        }
+        setVerifyMsg('Email verified successfully!');
+      } else {
+        setVerifyErr('Not verified yet. Open the link sent to your email inbox, then click Check Status again.');
+      }
+    } catch (err) {
+      setVerifyErr(err instanceof Error ? err.message : 'Could not check verification status.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
 
   const refreshData = useCallback(async () => {
     if (!user) return;
@@ -164,6 +228,168 @@ export function PortalWorkspaceView({
   }
 
   const exportTarget = activeEmployee ?? myEmployee;
+  const isEmailVerified = Boolean(user.emailVerified || myEmployee?.emailVerified);
+
+  if (lastRegistration) {
+    const regEmp = lastRegistration.employee;
+    const refCode = regEmp.ownReferralCode || '';
+    const inviteUrl = refCode ? makeInviteUrl(refCode) : '';
+    return (
+      <div className="bg-[#F4F7FA] min-h-screen py-10 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="font-display font-bold text-2xl text-[#0B2545]">
+                Registration Complete!
+              </h1>
+              <p className="text-sm text-slate-600">
+                Welcome, <strong>{regEmp.name}</strong>. Your Marketing Manager (MM) profile and personal sponsor referral code have been created in Firebase.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+              <span className="text-slate-500 font-semibold uppercase tracking-wide text-[10px]">
+                Unique Member ID
+              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-bold text-sm text-[#0B2545]">
+                  {regEmp.employeeId}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText(regEmp.employeeId, 'reg-id')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-[#0284C7]"
+                >
+                  {copiedKey === 'reg-id' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  {copiedKey === 'reg-id' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+              <span className="text-slate-500 font-semibold uppercase tracking-wide text-[10px]">
+                Login Username
+              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-bold text-sm text-[#0B2545]">
+                  {regEmp.username}
+                </span>
+                {regEmp.username && (
+                  <button
+                    type="button"
+                    onClick={() => copyText(regEmp.username!, 'reg-user')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:border-[#0284C7]"
+                  >
+                    {copiedKey === 'reg-user' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    {copiedKey === 'reg-user' ? 'Copied' : 'Copy'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+              <span className="text-slate-500 font-semibold uppercase tracking-wide text-[10px]">
+                Registered Email
+              </span>
+              <p className="font-semibold text-slate-800 break-all">{regEmp.email}</p>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1">
+              <span className="text-slate-500 font-semibold uppercase tracking-wide text-[10px]">
+                Sponsor / Reports To
+              </span>
+              <p className="font-semibold text-slate-800">
+                {lastRegistration.sponsorId
+                  ? `${lastRegistration.sponsorName || 'Sponsor'} (${lastRegistration.sponsorId})`
+                  : 'Direct MM (No Sponsor)'}
+              </p>
+            </div>
+          </div>
+
+          {refCode && (
+            <div className="rounded-xl bg-[#0B2545] text-white p-4 space-y-3">
+              <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wide">
+                <KeyRound className="w-4 h-4" />
+                Your Auto-Generated Personal Sponsor Referral Code
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono text-2xl font-bold tracking-wider text-white">
+                  {refCode}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copyText(refCode, 'reg-ref')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold"
+                  >
+                    {copiedKey === 'reg-ref' ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedKey === 'reg-ref' ? 'Code Copied' : 'Copy Code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyText(inviteUrl, 'reg-link')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-white"
+                  >
+                    {copiedKey === 'reg-link' ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                    {copiedKey === 'reg-link' ? 'Link Copied' : 'Copy Invite Link'}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-sky-100">
+                Share this code or invite link so new members automatically join directly under your ID ({regEmp.employeeId}).
+              </p>
+            </div>
+          )}
+
+          <div className={`rounded-xl border p-3.5 text-xs flex items-start gap-2.5 ${
+            lastRegistration.verificationEmailSent
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}>
+            <MailWarning className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <div className="space-y-1">
+              <p className="font-bold">
+                {lastRegistration.verificationEmailSent
+                  ? 'Verification email sent to your inbox'
+                  : 'Verify your email inside your dashboard'}
+              </p>
+              <p>
+                Open <strong>{regEmp.email}</strong> and click the Firebase verification link to confirm your email address. (For security, your password is encrypted by Firebase Authentication and never stored in plain text or Excel.)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => exportMyEmployeeExcel(regEmp)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Download My Details (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMyEmployee(regEmp);
+                clearLastRegistration();
+                void refreshData();
+              }}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold"
+            >
+              Continue to My Dashboard
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[#F4F7FA] min-h-screen py-6">
@@ -262,6 +488,84 @@ export function PortalWorkspaceView({
             </button>
           </div>
         </div>
+
+        {/* My Unique ID, Auto-Generated Sponsor Referral Code & Email Verification Card */}
+        {myEmployee && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-4 min-w-0">
+              <div className="space-y-0.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  My Unique Member ID
+                </p>
+                <p className="font-mono font-bold text-sm text-[#0B2545]">
+                  {myEmployee.employeeId}
+                </p>
+              </div>
+              {myEmployee.ownReferralCode && (
+                <div className="space-y-0.5 sm:border-l sm:border-slate-200 sm:pl-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    My Sponsor Referral Code
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-[#0284C7]">
+                      {myEmployee.ownReferralCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(myEmployee.ownReferralCode!, 'dash-ref')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                    >
+                      {copiedKey === 'dash-ref' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      {copiedKey === 'dash-ref' ? 'Copied' : 'Copy Code'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyText(makeInviteUrl(myEmployee.ownReferralCode!), 'dash-link')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0B2545] hover:bg-[#0284C7] text-[11px] font-semibold text-white"
+                    >
+                      {copiedKey === 'dash-link' ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />}
+                      {copiedKey === 'dash-link' ? 'Link Copied' : 'Copy Join Link'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col items-start sm:items-end gap-1.5">
+              {isEmailVerified ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                  <MailCheck className="w-3.5 h-3.5" />
+                  Email Verified
+                </span>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                    <MailWarning className="w-3.5 h-3.5" />
+                    Email Not Verified
+                  </span>
+                  <button
+                    type="button"
+                    disabled={verifyBusy}
+                    onClick={() => void handleResendVerification()}
+                    className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-[11px] font-semibold text-amber-900 disabled:opacity-50"
+                  >
+                    Send Verification Email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={verifyBusy}
+                    onClick={() => void handleCheckVerification()}
+                    className="px-2.5 py-1 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-[11px] font-semibold text-white disabled:opacity-50"
+                  >
+                    I&apos;ve Verified — Check Status
+                  </button>
+                </div>
+              )}
+              {verifyMsg && <p className="text-[11px] text-emerald-700 font-medium">{verifyMsg}</p>}
+              {verifyErr && <p className="text-[11px] text-rose-600 font-medium">{verifyErr}</p>}
+            </div>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2">

@@ -82,6 +82,8 @@ export interface ReferralCodeDoc {
   designation: DesignationCode;
   reportingManagerId: string | null;
   reportingManagerName: string | null;
+  ownerEmployeeId?: string;
+  createdByUid?: string;
   maxUses: number;
   usedCount: number;
   active: boolean;
@@ -131,6 +133,45 @@ export function normalizeReferralCode(raw: string): string {
 
 export function isValidReferralCodeFormat(code: string): boolean {
   return /^[A-Z0-9-]{4,32}$/.test(code);
+}
+
+export function generateRandomCodeSegment(length = 6): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < length; i++) buf[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(buf, (b) => chars[b % chars.length]).join('');
+}
+
+export async function generateUniqueEmployeeId(designation: DesignationCode): Promise<string> {
+  const slug = designation.replace(/[^A-Z0-9]/g, '');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = `ARV-${slug}-${generateRandomCodeSegment(6)}`;
+    try {
+      const snap = await getDoc(doc(db, 'employees', candidate));
+      if (!snap.exists()) return candidate;
+    } catch {
+      return candidate;
+    }
+  }
+  return `ARV-${slug}-${Date.now().toString(36).toUpperCase()}`;
+}
+
+export async function generateUniqueReferralCode(prefix = 'AJA'): Promise<string> {
+  const cleanPrefix = prefix.replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'AJA';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = `${cleanPrefix}-${generateRandomCodeSegment(6)}`;
+    try {
+      const snap = await getDoc(doc(db, 'referral_codes', candidate));
+      if (!snap.exists()) return candidate;
+    } catch {
+      return candidate;
+    }
+  }
+  return `${cleanPrefix}-${Date.now().toString(36).toUpperCase()}`;
 }
 
 export async function verifyReferralCode(rawCode: string): Promise<ReferralCodeDoc> {
@@ -381,6 +422,17 @@ export async function requestEmployeeRegistration(payload: {
     return record;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `employees/${empId}`);
+  }
+}
+
+export async function markMyEmailVerified(employeeId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'employees', employeeId), {
+      emailVerified: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `employees/${employeeId}`);
   }
 }
 

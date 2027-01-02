@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   onAuthStateChanged,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as fbSignOut,
@@ -35,6 +36,8 @@ import {
   isFirebaseConfigured,
 } from '../lib/firebase';
 import {
+  generateUniqueEmployeeId,
+  generateUniqueReferralCode,
   isValidUsernameFormat,
   normalizeReferralCode,
   normalizeUsername,
@@ -46,9 +49,21 @@ export interface ReferralRegistrationInput {
   referralCode?: string;
   fullName: string;
   phone: string;
-  username: string;
-  email?: string;
+  address: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  country: string;
+  username?: string;
+  email: string;
   password: string;
+}
+
+export interface RegistrationSummary {
+  employee: EmployeeRecord;
+  sponsorName: string | null;
+  sponsorId: string | null;
+  verificationEmailSent: boolean;
 }
 
 interface FirebaseContextValue {
@@ -56,10 +71,14 @@ interface FirebaseContextValue {
   user: User | null;
   isAdmin: boolean;
   signInError: string | null;
+  lastRegistration: RegistrationSummary | null;
+  clearLastRegistration: () => void;
   clearSignInError: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithUsernameOrEmail: (identifier: string, password: string) => Promise<void>;
-  registerWithReferralCode: (input: ReferralRegistrationInput) => Promise<EmployeeRecord>;
+  registerWithReferralCode: (input: ReferralRegistrationInput) => Promise<RegistrationSummary>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshEmailVerification: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
@@ -68,12 +87,16 @@ const FirebaseContext = createContext<FirebaseContextValue>({
   user: null,
   isAdmin: false,
   signInError: null,
+  lastRegistration: null,
+  clearLastRegistration: () => {},
   clearSignInError: () => {},
   signInWithGoogle: async () => {},
   signInWithUsernameOrEmail: async () => {},
   registerWithReferralCode: async () => {
     throw new Error('Auth not ready.');
   },
+  resendVerificationEmail: async () => {},
+  refreshEmailVerification: async () => false,
   signOut: async () => {},
 });
 
@@ -120,6 +143,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [lastRegistration, setLastRegistration] = useState<RegistrationSummary | null>(null);
 
   useEffect(() => {
     if (!auth) {
@@ -175,6 +199,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearSignInError = () => setSignInError(null);
+  const clearLastRegistration = () => setLastRegistration(null);
 
   const signInWithGoogle = async () => {
     setSignInError(null);
@@ -246,7 +271,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const registerWithReferralCode = async (
     input: ReferralRegistrationInput
-  ): Promise<EmployeeRecord> => {
+  ): Promise<RegistrationSummary> => {
     setSignInError(null);
     if (!auth || !isFirebaseConfigured) {
       const msg =
@@ -259,16 +284,30 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     const code = rawRefCode ? normalizeReferralCode(rawRefCode) : '';
     const fullName = input.fullName.trim().slice(0, 120);
     const phone = input.phone.trim().slice(0, 30);
-    const username = normalizeUsername(input.username);
-    const optionalEmail = (input.email || '').trim().toLowerCase();
+    const address = input.address.trim().slice(0, 240);
+    const city = input.city.trim().slice(0, 80);
+    const state = input.state.trim().slice(0, 80);
+    const pinCode = input.pinCode.trim().slice(0, 16);
+    const country = (input.country.trim() || 'India').slice(0, 80);
+    const cleanEmail = input.email.trim().toLowerCase();
 
     if (!fullName || fullName.length < 2) {
       const msg = 'Please enter your full name.';
       setSignInError(msg);
       throw new Error(msg);
     }
-    if (!isValidUsernameFormat(username)) {
-      const msg = 'Username must be 3–32 characters (letters, numbers, dot, underscore, or dash).';
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      const msg = 'Please enter a valid email address for verification.';
+      setSignInError(msg);
+      throw new Error(msg);
+    }
+    if (!phone || phone.replace(/\D/g, '').length < 7) {
+      const msg = 'Please enter a valid phone number.';
+      setSignInError(msg);
+      throw new Error(msg);
+    }
+    if (!address || !city || !state || !pinCode) {
+      const msg = 'Please fill in your complete address (address, city, state, and PIN code).';
       setSignInError(msg);
       throw new Error(msg);
     }
@@ -277,19 +316,30 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setSignInError(msg);
       throw new Error(msg);
     }
-    if (optionalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optionalEmail)) {
-      const msg = 'Please enter a valid email address or leave email blank.';
+
+    // Auto-generate a unique username from the user's name if they didn't specify one
+    let username = normalizeUsername(input.username || '');
+    if (!username) {
+      const baseSlug = fullName
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '')
+        .slice(0, 12) || 'member';
+      const numSuffix = Math.floor(1000 + Math.random() * 9000);
+      username = `${baseSlug}${numSuffix}`;
+    }
+    if (!isValidUsernameFormat(username)) {
+      const msg = 'Username must be 3–32 characters (letters, numbers, dot, underscore, or dash).';
       setSignInError(msg);
       throw new Error(msg);
     }
 
-    // 1. If a referral code was provided, verify it is active and has capacity.
-    //    If omitted, the new member joins directly at entry rank MM (no Admin wait required).
+    // 1. Verify sponsor referral code if provided (new member is placed directly under that sponsor!)
     const refDoc = code ? await verifyReferralCode(code) : null;
     const assignedDesignation = refDoc ? refDoc.designation : 'MM';
     const assignedManagerId = refDoc ? refDoc.reportingManagerId || null : null;
+    const sponsorName = refDoc ? refDoc.reportingManagerName || null : null;
 
-    // 2. Check username uniqueness before creating auth user
+    // 2. Ensure username uniqueness
     const existingUsername = await getDoc(doc(db, 'usernames', username));
     if (existingUsername.exists()) {
       const msg = `Username "${username}" is already taken. Please pick another username.`;
@@ -297,14 +347,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       throw new Error(msg);
     }
 
-    const authEmail = optionalEmail || usernameToAuthEmail(username);
-    const empSuffix = Math.random().toString(36).slice(2, 7).toUpperCase();
-    const desigSlug = assignedDesignation.replace(/[^A-Z0-9]/g, '');
-    const empId = `ARV-${desigSlug}-${empSuffix}`;
+    // 3. Auto-generate globally unique Member ID and unique personal Sponsor Referral Code
+    const empId = await generateUniqueEmployeeId(assignedDesignation);
+    const ownReferralCode = await generateUniqueReferralCode('AJA');
 
     let createdUser: User | null = null;
     try {
-      const cred = await createUserWithEmailAndPassword(auth, authEmail, input.password);
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, input.password);
       createdUser = cred.user;
       await updateProfile(createdUser, { displayName: fullName });
 
@@ -312,10 +361,17 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         employeeId: empId,
         authUid: createdUser.uid,
         username,
+        ownReferralCode,
         ...(code ? { referralCodeUsed: code } : {}),
-        email: authEmail,
+        email: cleanEmail,
+        emailVerified: false,
         name: fullName,
         phone,
+        address,
+        city,
+        state,
+        pinCode,
+        country,
         designation: assignedDesignation,
         reportingManagerId: assignedManagerId,
         reportingVerified: Boolean(assignedManagerId),
@@ -333,19 +389,19 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         salesRecordsVerified: false,
       };
 
-      // Atomic commit: username reservation + user profile + employee record (+ optional referral increment)
+      // Atomic commit: username + user profile + employee profile + personal sponsor referral code (+ sponsor code increment)
       const batch = writeBatch(db);
       batch.set(doc(db, 'usernames', username), {
         uid: createdUser.uid,
         username,
-        authEmail,
+        authEmail: cleanEmail,
         createdAt: serverTimestamp(),
       });
       batch.set(doc(db, 'users', createdUser.uid), {
         uid: createdUser.uid,
         username,
         displayName: fullName,
-        email: authEmail,
+        email: cleanEmail,
         role: 'agent',
         ...(code ? { referralCodeUsed: code } : {}),
         createdAt: serverTimestamp(),
@@ -354,6 +410,22 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       batch.set(doc(db, 'employees', empId), {
         ...employeeRecord,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'referral_codes', ownReferralCode), {
+        code: ownReferralCode,
+        designation: 'MM',
+        reportingManagerId: empId,
+        reportingManagerName: fullName,
+        ownerEmployeeId: empId,
+        createdByUid: createdUser.uid,
+        maxUses: 100,
+        usedCount: 0,
+        active: true,
+        note: `Personal sponsor code for ${fullName} (${empId})`,
+        createdBy: cleanEmail,
+        createdAt: new Date().toISOString(),
+        createdAtTs: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       if (refDoc && code) {
@@ -365,9 +437,25 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       }
 
       await batch.commit();
-      return employeeRecord;
+
+      // Send real Firebase email verification link
+      let verificationEmailSent = false;
+      try {
+        await sendEmailVerification(createdUser);
+        verificationEmailSent = true;
+      } catch (verifyErr) {
+        console.warn('Could not send verification email:', verifyErr);
+      }
+
+      const summary: RegistrationSummary = {
+        employee: employeeRecord,
+        sponsorName,
+        sponsorId: assignedManagerId,
+        verificationEmailSent,
+      };
+      setLastRegistration(summary);
+      return summary;
     } catch (err) {
-      // Roll back orphaned auth user if Firestore batch failed
       if (createdUser) {
         try {
           await deleteUser(createdUser);
@@ -381,8 +469,25 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const resendVerificationEmail = async () => {
+    if (!auth?.currentUser) throw new Error('Please sign in first.');
+    await sendEmailVerification(auth.currentUser);
+  };
+
+  const refreshEmailVerification = async (): Promise<boolean> => {
+    if (!auth?.currentUser) return false;
+    await auth.currentUser.reload();
+    const verified = auth.currentUser.emailVerified;
+    if (verified) {
+      await auth.currentUser.getIdToken(true);
+    }
+    setUser(auth.currentUser);
+    return verified;
+  };
+
   const signOut = async () => {
     setSignInError(null);
+    setLastRegistration(null);
     if (!auth) return;
     await fbSignOut(auth);
   };
@@ -394,10 +499,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         user,
         isAdmin,
         signInError,
+        lastRegistration,
+        clearLastRegistration,
         clearSignInError,
         signInWithGoogle,
         signInWithUsernameOrEmail,
         registerWithReferralCode,
+        resendVerificationEmail,
+        refreshEmailVerification,
         signOut,
       }}
     >

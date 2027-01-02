@@ -306,9 +306,16 @@ export interface EmployeeRecord {
   authUid?: string;
   username?: string;
   referralCodeUsed?: string;
+  ownReferralCode?: string;
   email: string;
+  emailVerified?: boolean;
   name: string;
   phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
+  country?: string;
   designation: DesignationCode;
   reportingManagerId: string | null;
   reportingVerified: boolean;

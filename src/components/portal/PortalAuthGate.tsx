@@ -15,13 +15,15 @@ import {
   DESIGNATION_ORDER_DESC,
   DESIGNATIONS,
   type DesignationCode,
-  type EmployeeRecord,
 } from '../../data/promotionCommissionPolicy';
 import {
   normalizeReferralCode,
   type ReferralCodeDoc,
 } from '../../lib/portalService';
-import type { ReferralRegistrationInput } from '../FirebaseProvider';
+import type {
+  ReferralRegistrationInput,
+  RegistrationSummary,
+} from '../FirebaseProvider';
 
 interface PortalAuthGateProps {
   signInError: string | null;
@@ -29,7 +31,7 @@ interface PortalAuthGateProps {
   onGoogleSignIn: () => Promise<void>;
   onCredentialSignIn: (identifier: string, password: string) => Promise<void>;
   onVerifyReferral: (code: string) => Promise<ReferralCodeDoc>;
-  onRegisterWithReferral: (input: ReferralRegistrationInput) => Promise<EmployeeRecord>;
+  onRegisterWithReferral: (input: ReferralRegistrationInput) => Promise<RegistrationSummary>;
   onNavigateHome?: () => void;
 }
 
@@ -58,6 +60,11 @@ export function PortalAuthGate({
   const [verifyingRef, setVerifyingRef] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [country, setCountry] = useState('India');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -148,6 +155,22 @@ export function PortalAuthGate({
     e.preventDefault();
     setLocalError(null);
     onClearError();
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      setLocalError('Please enter your full name.');
+      return;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setLocalError('Please enter a valid email address for verification.');
+      return;
+    }
+    if (!phone.trim() || phone.replace(/\D/g, '').length < 7) {
+      setLocalError('Please enter a valid phone number.');
+      return;
+    }
+    if (!address.trim() || !city.trim() || !stateName.trim() || !pinCode.trim()) {
+      setLocalError('Please fill in your address, city, state, and PIN code.');
+      return;
+    }
     if (regPassword.length < 6) {
       setLocalError('Password must be at least 6 characters.');
       return;
@@ -162,7 +185,12 @@ export function PortalAuthGate({
         referralCode: verifiedRef?.code || refCodeInput.trim() || undefined,
         fullName,
         phone,
-        username,
+        address,
+        city,
+        state: stateName,
+        pinCode,
+        country: country.trim() || 'India',
+        username: username.trim() || undefined,
         email,
         password: regPassword,
       });
@@ -330,13 +358,13 @@ export function PortalAuthGate({
               </form>
             ) : (
               <form onSubmit={handleRegisterSubmit} className="space-y-4">
-                {/* Step 1: Optional Referral Code */}
+                {/* Step 1: Optional Sponsor Referral Code */}
                 <div className="space-y-1.5 text-xs">
                   <label className="font-semibold text-slate-700 flex items-center gap-1.5">
                     <KeyRound className="w-3.5 h-3.5 text-[#0284C7]" />
-                    Referral Code{' '}
+                    Sponsor Referral ID / Code{' '}
                     <span className="text-slate-400 font-normal">
-                      (optional — leave blank to join as MM)
+                      (optional — places you directly under that sponsor)
                     </span>
                   </label>
                   <div className="flex gap-2">
@@ -347,7 +375,7 @@ export function PortalAuthGate({
                         setRefCodeInput(e.target.value.toUpperCase());
                         if (verifiedRef) setVerifiedRef(null);
                       }}
-                      placeholder="Optional (e.g. AJA-MM-4F9K2X)"
+                      placeholder="e.g. AJA-4F9K2X (optional)"
                       className="flex-1 px-3.5 py-2.5 border border-slate-300 rounded-xl font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-[#0284C7]/40 focus:border-[#0284C7]"
                     />
                     <button
@@ -366,7 +394,7 @@ export function PortalAuthGate({
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
                       <p className="font-bold">
-                        Referral code verified: {verifiedRef.code}
+                        Sponsor code verified: {verifiedRef.code}
                       </p>
                       <p>
                         Assigned Rank:{' '}
@@ -376,7 +404,8 @@ export function PortalAuthGate({
                       </p>
                       {verifiedRef.reportingManagerName && (
                         <p>
-                          Reports To: <strong>{verifiedRef.reportingManagerName}</strong> (
+                          You will join under:{' '}
+                          <strong>{verifiedRef.reportingManagerName}</strong> (
                           {verifiedRef.reportingManagerId})
                         </p>
                       )}
@@ -384,7 +413,7 @@ export function PortalAuthGate({
                   </div>
                 )}
 
-                {/* Step 2: Member Credentials */}
+                {/* Step 2: Member Profile Details */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <label className="space-y-1 sm:col-span-2">
                     <span className="font-semibold text-slate-700">Full Name *</span>
@@ -396,19 +425,24 @@ export function PortalAuthGate({
                       className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-700">Username *</span>
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">
+                      Email ID *{' '}
+                      <span className="text-slate-400 font-normal">
+                        (verification link sent automatically after sign-up)
+                      </span>
+                    </span>
                     <input
-                      type="text"
-                      autoComplete="username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
-                      placeholder="e.g. ravi.mm"
-                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-semibold text-slate-700">Phone</span>
+                    <span className="font-semibold text-slate-700">Phone Number *</span>
                     <input
                       type="tel"
                       value={phone}
@@ -417,16 +451,72 @@ export function PortalAuthGate({
                       className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
                     />
                   </label>
-                  <label className="space-y-1 sm:col-span-2">
+                  <label className="space-y-1">
                     <span className="font-semibold text-slate-700">
-                      Email <span className="text-slate-400 font-normal">(optional — leave blank to use username login)</span>
+                      Username{' '}
+                      <span className="text-slate-400 font-normal">(optional — auto if blank)</span>
                     </span>
                     <input
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Optional email address"
+                      type="text"
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                      placeholder="Leave blank to auto-generate"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">Address *</span>
+                    <input
+                      type="text"
+                      autoComplete="street-address"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Door No., Street, Area / Landmark"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">City *</span>
+                    <input
+                      type="text"
+                      autoComplete="address-level2"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="e.g. Vijayawada"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">State *</span>
+                    <input
+                      type="text"
+                      autoComplete="address-level1"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      placeholder="e.g. Andhra Pradesh"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">PIN Code *</span>
+                    <input
+                      type="text"
+                      autoComplete="postal-code"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value.replace(/[^0-9A-Za-z -]/g, '').slice(0, 12))}
+                      placeholder="e.g. 520008"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Country *</span>
+                    <input
+                      type="text"
+                      autoComplete="country-name"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                      placeholder="India"
                       className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
                     />
                   </label>
@@ -470,10 +560,10 @@ export function PortalAuthGate({
                 >
                   <UserPlus className="w-4 h-4" />
                   {busy
-                    ? 'Creating Account…'
+                    ? 'Creating Member ID & Referral Code…'
                     : verifiedRef
-                      ? `Create ${verifiedRef.designation} Account & Sign In`
-                      : 'Create Staff Account (MM) & Sign In'}
+                      ? `Register Under ${verifiedRef.reportingManagerName || verifiedRef.code}`
+                      : 'Register as MM & Generate My ID'}
                 </button>
               </form>
             )}
@@ -481,7 +571,7 @@ export function PortalAuthGate({
             <div className="pt-3 border-t border-slate-100 space-y-2 text-[11px] text-slate-500">
               <p className="flex items-start gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                Passwords are secured by Firebase Authentication. Registered member details are saved directly to Firebase and can be exported to Excel (.xlsx) after sign-in.
+                Passwords are protected by Firebase Authentication (never stored in plain text). Every new member automatically gets a unique Member ID and personal sponsor referral code, plus an email verification link.
               </p>
             </div>
           </div>
