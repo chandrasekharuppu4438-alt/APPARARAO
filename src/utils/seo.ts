@@ -180,7 +180,8 @@ function setCanonical(url: string) {
 
 export function applyRouteSeo(route: RouteView): void {
   const path = routeToPath(route);
-  const canonicalUrl = `${window.location.origin}${path}`;
+  const canonicalOrigin = `https://${SITE.domain}`;
+  const canonicalUrl = `${canonicalOrigin}${path}`;
 
   let title = `${SITE.brand} — Real Estate, Plots, Villas & Flats | AP & Telangana`;
   let description = `Ajarealventures: clear-title open plots, gated villas, apartments, commercial spaces & farmland across ${ALL_LOCALITIES.length} Andhra Pradesh and Telangana locations. Call ${SITE.phoneDisplay}.`;
@@ -188,7 +189,7 @@ export function applyRouteSeo(route: RouteView): void {
     '@context': 'https://schema.org',
     '@type': 'RealEstateAgent',
     name: SITE.brand,
-    url: window.location.origin,
+    url: canonicalOrigin,
     telephone: SITE.phoneDisplay,
     areaServed: ['Andhra Pradesh', 'Telangana'],
     address: {
