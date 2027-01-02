@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -20,25 +20,49 @@ const localConfigModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
 const localConfig = Object.values(localConfigModules)[0]?.default;
 
 const env = import.meta.env as Record<string, string | undefined>;
-const firebaseConfig: FirebaseAppletConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || localConfig?.apiKey || '',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || localConfig?.authDomain || '',
-  projectId: env.VITE_FIREBASE_PROJECT_ID || localConfig?.projectId || '',
-  appId: env.VITE_FIREBASE_APP_ID || localConfig?.appId || '',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || localConfig?.messagingSenderId,
-  firestoreDatabaseId: env.VITE_FIREBASE_DATABASE_ID || localConfig?.firestoreDatabaseId,
-};
+const envApiKey = (env.VITE_FIREBASE_API_KEY || '').trim();
+const envProjectId = (env.VITE_FIREBASE_PROJECT_ID || '').trim();
+const envAppId = (env.VITE_FIREBASE_APP_ID || '').trim();
+const envAuthDomain = (env.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
+const envSenderId = (env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim();
+const envDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || '').trim();
 
-const rawDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || localConfig?.firestoreDatabaseId || '').trim();
+// Never mix fields from two different Firebase projects (e.g. external VITE_FIREBASE_PROJECT_ID
+// with localConfig's AI Studio firestoreDatabaseId, which causes "client is offline").
+const hasCompleteEnvConfig = Boolean(envApiKey && envProjectId && envAppId);
+const isSameProjectAsLocal =
+  Boolean(envProjectId) && Boolean(localConfig?.projectId) && envProjectId === localConfig?.projectId;
+
+const firebaseConfig: FirebaseAppletConfig = hasCompleteEnvConfig
+  ? {
+      apiKey: envApiKey,
+      authDomain: envAuthDomain || `${envProjectId}.firebaseapp.com`,
+      projectId: envProjectId,
+      appId: envAppId,
+      messagingSenderId: envSenderId || (isSameProjectAsLocal ? localConfig?.messagingSenderId : undefined),
+      firestoreDatabaseId: envDatabaseId || (isSameProjectAsLocal ? localConfig?.firestoreDatabaseId : undefined),
+    }
+  : {
+      apiKey: localConfig?.apiKey || '',
+      authDomain: localConfig?.authDomain || '',
+      projectId: localConfig?.projectId || '',
+      appId: localConfig?.appId || '',
+      messagingSenderId: localConfig?.messagingSenderId,
+      firestoreDatabaseId: localConfig?.firestoreDatabaseId,
+    };
+
+const rawDatabaseId = (firebaseConfig.firestoreDatabaseId || '').trim();
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
 );
 
 const app = initializeApp(firebaseConfig);
-export const db = rawDatabaseId
-  ? getFirestore(app, rawDatabaseId)
-  : getFirestore(app);
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  rawDatabaseId || undefined
+);
 
 let authInstance: Auth | null = null;
 if (isFirebaseConfigured) {
@@ -51,6 +75,7 @@ if (isFirebaseConfigured) {
 export const auth: Auth | null = authInstance;
 export const googleProvider = new GoogleAuthProvider();
 export const activeFirebaseProjectId = firebaseConfig.projectId || '';
+export const activeFirebaseDatabaseId = rawDatabaseId || '(default)';
 export const BOOTSTRAP_ADMIN_EMAIL = 'chandrasekharuppu4438@gmail.com';
 
 export enum OperationType {

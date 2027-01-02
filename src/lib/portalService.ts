@@ -28,7 +28,13 @@ import {
   type PropertySaleRecord,
   type SaleStage,
 } from '../data/promotionCommissionPolicy';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  activeFirebaseDatabaseId,
+  activeFirebaseProjectId,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from './firebase';
 
 export interface CommissionTransactionDoc {
   id: string;
@@ -231,7 +237,29 @@ export async function verifyReferralCode(rawCode: string): Promise<ReferralCodeD
   if (!isValidReferralCodeFormat(code)) {
     throw new Error('Enter a valid referral code (e.g. APA_CC_0001 or APA_CC_2103).');
   }
-  const snap = await getDoc(doc(db, 'referral_codes', code));
+  let snap;
+  try {
+    snap = await getDoc(doc(db, 'referral_codes', code));
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const fbCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (fbCode === 'unavailable' || rawMsg.toLowerCase().includes('client is offline')) {
+      console.error(`Firestore offline on ${activeFirebaseProjectId} / ${activeFirebaseDatabaseId}:`, rawMsg);
+      throw new Error(
+        `Cannot reach Firestore database "${activeFirebaseDatabaseId}" in project "${activeFirebaseProjectId}". Check your internet connection and verify the Firestore database exists in Firebase Console.`
+      );
+    }
+    if (fbCode === 'permission-denied' || rawMsg.toLowerCase().includes('insufficient permissions')) {
+      console.error(`Firestore permission denied on referral_codes/${code}:`, rawMsg);
+      throw new Error(
+        `Permission denied checking referral code "${code}" in project "${activeFirebaseProjectId}". Publish the latest firestore.rules in Firebase Console → Firestore Database → Rules.`
+      );
+    }
+    handleFirestoreError(err, OperationType.GET, `referral_codes/${code}`);
+  }
   if (!snap.exists()) {
     if (code === ROOT_SPONSOR_CODE) {
       throw new Error(
