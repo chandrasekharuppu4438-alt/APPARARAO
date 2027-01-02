@@ -20,6 +20,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   db,
   googleProvider,
+  isFirebaseConfigured,
 } from '../lib/firebase';
 
 interface FirebaseContextValue {
@@ -51,6 +52,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [signInError, setSignInError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!auth) {
+      setUser(null);
+      setIsAdmin(false);
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
@@ -100,6 +107,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = async () => {
     setSignInError(null);
+    if (!auth || !isFirebaseConfigured) {
+      setSignInError(
+        'Staff Login is not configured on this host yet. Add your VITE_FIREBASE_* environment variables in Render Environment settings and redeploy.'
+      );
+      return;
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -131,6 +144,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     setSignInError(null);
+    if (!auth) return;
     await fbSignOut(auth);
   };
 

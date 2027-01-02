@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
@@ -31,11 +31,24 @@ const firebaseConfig: FirebaseAppletConfig = {
 
 const rawDatabaseId = (env.VITE_FIREBASE_DATABASE_ID || localConfig?.firestoreDatabaseId || '').trim();
 
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
 const app = initializeApp(firebaseConfig);
 export const db = rawDatabaseId
   ? getFirestore(app, rawDatabaseId)
   : getFirestore(app);
-export const auth = getAuth(app);
+
+let authInstance: Auth | null = null;
+if (isFirebaseConfigured) {
+  try {
+    authInstance = getAuth(app);
+  } catch (err) {
+    console.warn('Firebase Auth initialization skipped:', err);
+  }
+}
+export const auth: Auth | null = authInstance;
 export const googleProvider = new GoogleAuthProvider();
 export const activeFirebaseProjectId = firebaseConfig.projectId || '';
 export const BOOTSTRAP_ADMIN_EMAIL = 'chandrasekharuppu4438@gmail.com';
@@ -74,13 +87,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -93,6 +106,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!isFirebaseConfigured) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -102,4 +116,6 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+if (isFirebaseConfigured) {
+  void testConnection();
+}
