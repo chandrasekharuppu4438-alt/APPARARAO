@@ -42,7 +42,9 @@ const firebaseConfig: FirebaseAppletConfig = hasCompleteEnvConfig
       messagingSenderId: envSenderId || (isSameProjectAsLocal ? localConfig?.messagingSenderId : undefined),
       // ajarealventures uses a named database literally called "default" (no parentheses), not "(default)"
       firestoreDatabaseId:
-        envDatabaseId ||
+        (envDatabaseId && !(envProjectId === 'ajarealventures' && envDatabaseId === '(default)')
+          ? envDatabaseId
+          : undefined) ||
         (isSameProjectAsLocal
           ? localConfig?.firestoreDatabaseId
           : envProjectId === 'ajarealventures'
