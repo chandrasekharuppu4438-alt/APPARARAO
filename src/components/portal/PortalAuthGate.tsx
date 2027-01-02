@@ -18,6 +18,7 @@ import {
 } from '../../data/promotionCommissionPolicy';
 import {
   normalizeReferralCode,
+  ROOT_SPONSOR_CODE,
   type ReferralCodeDoc,
 } from '../../lib/portalService';
 import type {
@@ -131,17 +132,18 @@ export function PortalAuthGate({
     }
   };
 
-  const handleVerifyCode = async () => {
+  const handleVerifyCode = async (overrideCode?: string) => {
+    const target = overrideCode ?? refCodeInput;
     setLocalError(null);
     onClearError();
     setVerifiedRef(null);
-    if (!refCodeInput.trim()) {
-      setLocalError('Enter the referral code provided by your Admin.');
+    if (!target.trim()) {
+      setLocalError('Enter a sponsor referral code (e.g. APA_CC_0001).');
       return;
     }
     setVerifyingRef(true);
     try {
-      const doc = await onVerifyReferral(refCodeInput);
+      const doc = await onVerifyReferral(target);
       setVerifiedRef(doc);
       setSelectedRole(doc.designation);
     } catch (err) {
@@ -372,10 +374,20 @@ export function PortalAuthGate({
                       type="text"
                       value={refCodeInput}
                       onChange={(e) => {
-                        setRefCodeInput(e.target.value.toUpperCase());
-                        if (verifiedRef) setVerifiedRef(null);
+                        const val = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                        setRefCodeInput(val);
+                        if (verifiedRef && verifiedRef.code !== val) setVerifiedRef(null);
+                        if (val === ROOT_SPONSOR_CODE) {
+                          void handleVerifyCode(val);
+                        }
                       }}
-                      placeholder="e.g. AJA-4F9K2X (optional)"
+                      onBlur={() => {
+                        const clean = normalizeReferralCode(refCodeInput);
+                        if (clean.length >= 8 && (!verifiedRef || verifiedRef.code !== clean)) {
+                          void handleVerifyCode(clean);
+                        }
+                      }}
+                      placeholder="e.g. APA_CC_0001"
                       className="flex-1 px-3.5 py-2.5 border border-slate-300 rounded-xl font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-[#0284C7]/40 focus:border-[#0284C7]"
                     />
                     <button
@@ -387,28 +399,31 @@ export function PortalAuthGate({
                       {verifyingRef ? 'Checking…' : 'Verify'}
                     </button>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    Type sponsor ID <span className="font-mono font-semibold text-[#0B2545]">{ROOT_SPONSOR_CODE}</span> to auto-display sponsor details and join directly inside their team tree. New members receive codes starting from <span className="font-mono font-semibold text-[#0284C7]">APA_CC_2103</span>.
+                  </p>
                 </div>
 
                 {verifiedRef && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 flex items-start gap-2.5 text-xs text-emerald-900">
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 flex items-start gap-2.5 text-xs text-emerald-950">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
-                      <p className="font-bold">
-                        Sponsor code verified: {verifiedRef.code}
+                      <p className="font-bold text-emerald-900">
+                        Sponsor Verified: {verifiedRef.reportingManagerName || verifiedRef.code}
                       </p>
                       <p>
-                        Assigned Rank:{' '}
+                        Sponsor Referral ID:{' '}
+                        <strong className="font-mono">{verifiedRef.code}</strong>
+                        {verifiedRef.reportingManagerId && (
+                          <span> · Tree Root ID: <strong className="font-mono">{verifiedRef.reportingManagerId}</strong></span>
+                        )}
+                      </p>
+                      <p>
+                        Your Joining Rank:{' '}
                         <strong>
                           {verifiedRef.designation} — {DESIGNATIONS[verifiedRef.designation].fullTitle}
                         </strong>
                       </p>
-                      {verifiedRef.reportingManagerName && (
-                        <p>
-                          You will join under:{' '}
-                          <strong>{verifiedRef.reportingManagerName}</strong> (
-                          {verifiedRef.reportingManagerId})
-                        </p>
-                      )}
                     </div>
                   </div>
                 )}

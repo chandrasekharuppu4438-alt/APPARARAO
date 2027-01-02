@@ -127,16 +127,31 @@ export function usernameToAuthEmail(username: string): string {
   return `${normalizeUsername(username)}@staff.aparealventures.com`;
 }
 
+export const ROOT_SPONSOR_CODE = 'APA_CC_0001';
+export const ROOT_SPONSOR_NAME = 'Chandrasekhar Uppu';
+export const REFERRAL_SEQ_START = 2103;
+
 export function normalizeReferralCode(raw: string): string {
-  return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 }
 
 export function isValidReferralCodeFormat(code: string): boolean {
-  return /^[A-Z0-9-]{4,32}$/.test(code);
+  return /^[A-Z0-9_-]{4,32}$/.test(code);
 }
 
-export function generateRandomCodeSegment(length = 6): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function randomFourDigitFromStart(minVal = REFERRAL_SEQ_START, maxVal = 9999): number {
+  const span = Math.max(1, maxVal - minVal + 1);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return minVal + (buf[0] % span);
+  }
+  return minVal + Math.floor(Math.random() * span);
+}
+
+export function generateRandomCodeSegment(length = 4): string {
+  if (length === 4) return String(randomFourDigitFromStart());
+  const chars = '0123456789';
   const buf = new Uint8Array(length);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(buf);
@@ -146,24 +161,61 @@ export function generateRandomCodeSegment(length = 6): string {
   return Array.from(buf, (b) => chars[b % chars.length]).join('');
 }
 
-export async function generateUniqueEmployeeId(designation: DesignationCode): Promise<string> {
-  const slug = designation.replace(/[^A-Z0-9]/g, '');
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const candidate = `ARV-${slug}-${generateRandomCodeSegment(6)}`;
+/**
+ * Generates a paired unique Member ID (APA_<RANK>_####) and personal Sponsor
+ * Referral Code (APA_CC_####) starting sequentially from 2103 (e.g. APA_CC_2103).
+ */
+export async function generateUniqueCodePair(designation: DesignationCode): Promise<{
+  employeeId: string;
+  referralCode: string;
+}> {
+  const slug = designation.replace(/[^A-Z0-9]/g, '') || 'MM';
+
+  // 1. Try sequential numbers starting from APA_CC_2103
+  for (let offset = 0; offset < 15; offset++) {
+    const num = REFERRAL_SEQ_START + offset;
+    const referralCode = `APA_CC_${num}`;
     try {
-      const snap = await getDoc(doc(db, 'employees', candidate));
-      if (!snap.exists()) return candidate;
+      const snap = await getDoc(doc(db, 'referral_codes', referralCode));
+      if (!snap.exists()) {
+        return { employeeId: `APA_${slug}_${num}`, referralCode };
+      }
     } catch {
-      return candidate;
+      return { employeeId: `APA_${slug}_${num}`, referralCode };
     }
   }
-  return `ARV-${slug}-${Date.now().toString(36).toUpperCase()}`;
+
+  // 2. Fall back to random 4-digit number >= 2103
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const num = randomFourDigitFromStart(REFERRAL_SEQ_START, 9999);
+    const referralCode = `APA_CC_${num}`;
+    try {
+      const snap = await getDoc(doc(db, 'referral_codes', referralCode));
+      if (!snap.exists()) {
+        return { employeeId: `APA_${slug}_${num}`, referralCode };
+      }
+    } catch {
+      return { employeeId: `APA_${slug}_${num}`, referralCode };
+    }
+  }
+
+  const tail = String(Date.now()).slice(-5);
+  return { employeeId: `APA_${slug}_${tail}`, referralCode: `APA_CC_${tail}` };
 }
 
-export async function generateUniqueReferralCode(prefix = 'AJA'): Promise<string> {
-  const cleanPrefix = prefix.replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'AJA';
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const candidate = `${cleanPrefix}-${generateRandomCodeSegment(6)}`;
+export async function generateUniqueEmployeeId(designation: DesignationCode): Promise<string> {
+  const pair = await generateUniqueCodePair(designation);
+  return pair.employeeId;
+}
+
+export async function generateUniqueReferralCode(prefix = 'APA_CC'): Promise<string> {
+  const cleanPrefix = prefix.replace(/[^A-Z0-9_]/g, '').slice(0, 12) || 'APA_CC';
+  if (cleanPrefix === 'APA_CC') {
+    const pair = await generateUniqueCodePair('MM');
+    return pair.referralCode;
+  }
+  for (let offset = 0; offset < 15; offset++) {
+    const candidate = `${cleanPrefix}_${REFERRAL_SEQ_START + offset}`;
     try {
       const snap = await getDoc(doc(db, 'referral_codes', candidate));
       if (!snap.exists()) return candidate;
@@ -171,17 +223,22 @@ export async function generateUniqueReferralCode(prefix = 'AJA'): Promise<string
       return candidate;
     }
   }
-  return `${cleanPrefix}-${Date.now().toString(36).toUpperCase()}`;
+  return `${cleanPrefix}_${randomFourDigitFromStart(REFERRAL_SEQ_START, 9999)}`;
 }
 
 export async function verifyReferralCode(rawCode: string): Promise<ReferralCodeDoc> {
   const code = normalizeReferralCode(rawCode);
   if (!isValidReferralCodeFormat(code)) {
-    throw new Error('Enter a valid referral code (4–32 letters, numbers, or dashes).');
+    throw new Error('Enter a valid referral code (e.g. APA_CC_0001 or APA_CC_2103).');
   }
   const snap = await getDoc(doc(db, 'referral_codes', code));
   if (!snap.exists()) {
-    throw new Error(`Referral code "${code}" was not found. Ask your Admin for a valid code.`);
+    if (code === ROOT_SPONSOR_CODE) {
+      throw new Error(
+        `Root sponsor code "${ROOT_SPONSOR_CODE}" is not activated yet. Sign in as Admin once and click "Activate ${ROOT_SPONSOR_CODE}" to enable it.`
+      );
+    }
+    throw new Error(`Referral code "${code}" was not found. Ask your sponsor or Admin for a valid code.`);
   }
   const data = snap.data() as ReferralCodeDoc;
   if (!data.active) {
@@ -193,6 +250,97 @@ export async function verifyReferralCode(rawCode: string): Promise<ReferralCodeD
   return { ...data, code };
 }
 
+/**
+ * Registers the root Chairman Club (CC) profile and sponsor referral code
+ * APA_CC_0001 for Chandrasekhar Uppu (Admin-only, idempotent).
+ */
+export async function registerRootChairmanCode(payload: {
+  actorUid: string;
+  actorEmail: string;
+  name?: string;
+}): Promise<{ employee: EmployeeRecord; referralCode: ReferralCodeDoc }> {
+  const name = (payload.name || ROOT_SPONSOR_NAME).trim().slice(0, 120);
+  const email = payload.actorEmail.trim().toLowerCase();
+  const existingEmp = await getDoc(doc(db, 'employees', ROOT_SPONSOR_CODE));
+  const existingRef = await getDoc(doc(db, 'referral_codes', ROOT_SPONSOR_CODE));
+
+  const employee: EmployeeRecord = existingEmp.exists()
+    ? (existingEmp.data() as EmployeeRecord)
+    : {
+        employeeId: ROOT_SPONSOR_CODE,
+        authUid: payload.actorUid,
+        ownReferralCode: ROOT_SPONSOR_CODE,
+        email,
+        emailVerified: true,
+        name,
+        phone: '+91 95028 68829',
+        designation: 'CC',
+        reportingManagerId: null,
+        reportingVerified: true,
+        department: 'Executive Leadership',
+        status: 'active',
+        joiningDate: new Date().toISOString().slice(0, 10),
+        personalSalesCount: 0,
+        personalSalesVolume: 0,
+        revenueContribution: 0,
+        businessDevCount: 0,
+        performanceScore: 0,
+        customerSatisfactionScore: 0,
+        complianceCleared: true,
+        consistencyMet: true,
+        salesRecordsVerified: true,
+      };
+
+  const referralCode: ReferralCodeDoc = existingRef.exists()
+    ? { ...(existingRef.data() as ReferralCodeDoc), code: ROOT_SPONSOR_CODE }
+    : {
+        code: ROOT_SPONSOR_CODE,
+        designation: 'MM',
+        reportingManagerId: ROOT_SPONSOR_CODE,
+        reportingManagerName: name,
+        ownerEmployeeId: ROOT_SPONSOR_CODE,
+        createdByUid: payload.actorUid,
+        maxUses: 500,
+        usedCount: 0,
+        active: true,
+        note: `Root Chairman Club sponsor ID for ${name}`,
+        createdBy: email,
+        createdAt: nowIso(),
+      };
+
+  try {
+    const batch = writeBatch(db);
+    if (!existingEmp.exists()) {
+      batch.set(doc(db, 'employees', ROOT_SPONSOR_CODE), {
+        ...employee,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (!existingRef.exists()) {
+      batch.set(doc(db, 'referral_codes', ROOT_SPONSOR_CODE), {
+        ...referralCode,
+        createdAtTs: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (!existingEmp.exists() || !existingRef.exists()) {
+      const logId = makeId('log');
+      batch.set(doc(db, 'audit_logs', logId), {
+        id: logId,
+        category: 'referral_code',
+        action: `Activated root sponsor ID ${ROOT_SPONSOR_CODE} for ${name} (CC)`,
+        actorEmail: email,
+        createdAt: nowIso(),
+      });
+      await batch.commit();
+    }
+    return { employee, referralCode };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `referral_codes/${ROOT_SPONSOR_CODE}`);
+  }
+}
+
 export async function createReferralCodeByAdmin(payload: {
   customCode?: string;
   designation: DesignationCode;
@@ -202,11 +350,10 @@ export async function createReferralCodeByAdmin(payload: {
   note: string;
   actorEmail: string;
 }): Promise<ReferralCodeDoc> {
-  const randomSuffix = Math.random().toString(36).slice(2, 8).toUpperCase();
-  const desigSlug = payload.designation.replace(/[^A-Z0-9]/g, '');
-  const code = normalizeReferralCode(payload.customCode?.trim() || `AJA-${desigSlug}-${randomSuffix}`);
+  const autoCode = await generateUniqueReferralCode('APA_CC');
+  const code = normalizeReferralCode(payload.customCode?.trim() || autoCode);
   if (!isValidReferralCodeFormat(code)) {
-    throw new Error('Code must be 4–32 characters using letters, numbers, or dashes only.');
+    throw new Error('Code must be 4–32 characters using letters, numbers, underscores, or dashes only.');
   }
   const maxUses = Math.max(1, Math.min(500, Math.floor(payload.maxUses || 1)));
 

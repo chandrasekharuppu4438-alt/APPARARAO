@@ -37,7 +37,10 @@ import {
   loadAdminPortalDataset,
   loadMyEmployeeByEmail,
   markMyEmailVerified,
+  registerRootChairmanCode,
   requestEmployeeRegistration,
+  ROOT_SPONSOR_CODE,
+  ROOT_SPONSOR_NAME,
   saveEmployeeByAdmin,
   savePerformanceTarget,
   savePromotionRules,
@@ -99,6 +102,8 @@ export function PortalWorkspaceView({
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
   const [verifyErr, setVerifyErr] = useState<string | null>(null);
+  const [rootBusy, setRootBusy] = useState(false);
+  const [rootMsg, setRootMsg] = useState<string | null>(null);
 
   // Onboarding fallback if a Google-authenticated user has no employee record yet
   const [reqName, setReqName] = useState('');
@@ -488,6 +493,50 @@ export function PortalWorkspaceView({
             </button>
           </div>
         </div>
+
+        {/* Admin One-Click Root Sponsor ID Activation Banner (APA_CC_0001) */}
+        {isAdmin &&
+          !loading &&
+          !dataset.referralCodes.some((rc) => rc.code === ROOT_SPONSOR_CODE) && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+              <div className="space-y-1 min-w-0">
+                <p className="font-display font-bold text-sm text-[#0B2545] flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-amber-600" />
+                  Activate Your Root Sponsor ID: <span className="font-mono">{ROOT_SPONSOR_CODE}</span>
+                </p>
+                <p className="text-xs text-amber-900">
+                  Register <strong>{ROOT_SPONSOR_NAME}</strong> as Chairman Club (CC) with referral code{' '}
+                  <span className="font-mono font-bold">{ROOT_SPONSOR_CODE}</span> so new members can enter it, see your name, and automatically join your tree.
+                </p>
+                {rootMsg && <p className="text-xs font-semibold text-emerald-700">{rootMsg}</p>}
+              </div>
+              <button
+                type="button"
+                disabled={rootBusy}
+                onClick={async () => {
+                  if (!user) return;
+                  setRootBusy(true);
+                  setRootMsg(null);
+                  try {
+                    await registerRootChairmanCode({
+                      actorUid: user.uid,
+                      actorEmail: user.email || '',
+                      name: ROOT_SPONSOR_NAME,
+                    });
+                    setRootMsg(`Activated ${ROOT_SPONSOR_CODE} for ${ROOT_SPONSOR_NAME}!`);
+                    await refreshData();
+                  } catch (err) {
+                    setLoadError(err instanceof Error ? err.message : 'Could not activate root code.');
+                  } finally {
+                    setRootBusy(false);
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#0284C7] text-white text-xs font-semibold shrink-0 disabled:opacity-50"
+              >
+                {rootBusy ? 'Activating…' : `Activate ${ROOT_SPONSOR_CODE} Now`}
+              </button>
+            </div>
+          )}
 
         {/* My Unique ID, Auto-Generated Sponsor Referral Code & Email Verification Card */}
         {myEmployee && (

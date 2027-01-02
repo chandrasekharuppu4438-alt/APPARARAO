@@ -112,7 +112,7 @@ export function AdminManagementTab({
 
   // Employee form state
   const [empForm, setEmpForm] = useState<EmployeeRecord>({
-    employeeId: 'ARV-MM-101',
+    employeeId: 'APA_MM_2103',
     email: '',
     name: '',
     phone: '',
@@ -558,7 +558,7 @@ export function AdminManagementTab({
                     onChange={(e) =>
                       setRefForm({ ...refForm, customCode: e.target.value.toUpperCase() })
                     }
-                    placeholder="Auto-generated"
+                    placeholder="Auto (APA_CC_2103)"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
                   />
                 </label>

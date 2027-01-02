@@ -36,8 +36,7 @@ import {
   isFirebaseConfigured,
 } from '../lib/firebase';
 import {
-  generateUniqueEmployeeId,
-  generateUniqueReferralCode,
+  generateUniqueCodePair,
   isValidUsernameFormat,
   normalizeReferralCode,
   normalizeUsername,
@@ -347,9 +346,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       throw new Error(msg);
     }
 
-    // 3. Auto-generate globally unique Member ID and unique personal Sponsor Referral Code
-    const empId = await generateUniqueEmployeeId(assignedDesignation);
-    const ownReferralCode = await generateUniqueReferralCode('AJA');
+    // 3. Auto-generate paired unique Member ID (APA_MM_2103) and personal Sponsor Referral Code (APA_CC_2103)
+    const { employeeId: empId, referralCode: ownReferralCode } =
+      await generateUniqueCodePair(assignedDesignation);
 
     let createdUser: User | null = null;
     try {
