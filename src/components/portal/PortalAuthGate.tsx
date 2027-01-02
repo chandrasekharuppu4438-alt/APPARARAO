@@ -1,28 +1,121 @@
-import { Crown, Lock, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Crown,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogIn,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   DESIGNATION_ORDER_DESC,
   DESIGNATIONS,
   type DesignationCode,
+  type EmployeeRecord,
 } from '../../data/promotionCommissionPolicy';
+import {
+  normalizeReferralCode,
+  type ReferralCodeDoc,
+} from '../../lib/portalService';
+import type { ReferralRegistrationInput } from '../FirebaseProvider';
 
 interface PortalAuthGateProps {
   signInError: string | null;
+  onClearError: () => void;
   onGoogleSignIn: () => Promise<void>;
-  onOpenPublicTables: () => void;
+  onCredentialSignIn: (identifier: string, password: string) => Promise<void>;
+  onVerifyReferral: (code: string) => Promise<ReferralCodeDoc>;
+  onRegisterWithReferral: (input: ReferralRegistrationInput) => Promise<EmployeeRecord>;
+  onNavigateHome?: () => void;
 }
 
 export function PortalAuthGate({
   signInError,
+  onClearError,
   onGoogleSignIn,
-  onOpenPublicTables,
+  onCredentialSignIn,
+  onVerifyReferral,
+  onRegisterWithReferral,
+  onNavigateHome,
 }: PortalAuthGateProps) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [selectedRole, setSelectedRole] = useState<DesignationCode>('MM');
   const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [showPass, setShowPass] = useState(false);
 
-  const selectedMeta = DESIGNATIONS[selectedRole];
+  // Sign-In state
+  const [loginId, setLoginId] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
 
-  const handleLogin = async () => {
+  // Referral registration state
+  const [refCodeInput, setRefCodeInput] = useState('');
+  const [verifiedRef, setVerifiedRef] = useState<ReferralCodeDoc | null>(null);
+  const [verifyingRef, setVerifyingRef] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirm, setRegConfirm] = useState('');
+
+  // Auto-read ?ref=CODE from invite URL
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const refParam = params.get('ref');
+    if (refParam) {
+      const normalized = normalizeReferralCode(refParam);
+      setRefCodeInput(normalized);
+      setMode('register');
+      setVerifyingRef(true);
+      onVerifyReferral(normalized)
+        .then((doc) => {
+          setVerifiedRef(doc);
+          setSelectedRole(doc.designation);
+        })
+        .catch((err) => {
+          setLocalError(err instanceof Error ? err.message : 'Invalid referral code.');
+        })
+        .finally(() => setVerifyingRef(false));
+    }
+    // Run once on mount for query param pre-fill
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const displayError = localError || signInError;
+  const activeMeta = DESIGNATIONS[verifiedRef?.designation ?? selectedRole];
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setLocalError(null);
+    onClearError();
+  };
+
+  const handleCredentialSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    onClearError();
+    if (!loginId.trim() || !loginPassword) {
+      setLocalError('Please enter your username (or email) and password.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onCredentialSignIn(loginId, loginPassword);
+    } catch {
+      // Error surfaced via signInError
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setLocalError(null);
     setBusy(true);
     try {
       await onGoogleSignIn();
@@ -31,150 +124,426 @@ export function PortalAuthGate({
     }
   };
 
+  const handleVerifyCode = async () => {
+    setLocalError(null);
+    onClearError();
+    setVerifiedRef(null);
+    if (!refCodeInput.trim()) {
+      setLocalError('Enter the referral code provided by your Admin.');
+      return;
+    }
+    setVerifyingRef(true);
+    try {
+      const doc = await onVerifyReferral(refCodeInput);
+      setVerifiedRef(doc);
+      setSelectedRole(doc.designation);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Could not verify referral code.');
+    } finally {
+      setVerifyingRef(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    onClearError();
+    if (regPassword.length < 6) {
+      setLocalError('Password must be at least 6 characters.');
+      return;
+    }
+    if (regPassword !== regConfirm) {
+      setLocalError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onRegisterWithReferral({
+        referralCode: verifiedRef?.code || refCodeInput.trim() || undefined,
+        fullName,
+        phone,
+        username,
+        email,
+        password: regPassword,
+      });
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Registration failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="text-center max-w-3xl mx-auto space-y-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
-          <Crown className="w-3.5 h-3.5" />
-          AJA Real Ventures · Management &amp; Employee Portal
-        </span>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B2545]">
-          Role-Based Career Growth &amp; Commission Portal
-        </h1>
-        <p className="text-sm text-slate-600">
-          Select your designation lane below and sign in with your verified Google account.
-          Actual permissions, designation, and reporting chain are strictly verified from the database.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: 9-Rank Triangle Selector */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-[#0B2545]">
-              Official 9-Rank Hierarchy (Chairman Club → MM)
-            </h2>
-            <span className="text-[11px] font-mono text-slate-500">9 Login Lanes</span>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
-            {DESIGNATION_ORDER_DESC.map((code, idx) => {
-              const meta = DESIGNATIONS[code];
-              const isSelected = selectedRole === code;
-              const widthPct = Math.min(100, 38 + idx * 7.8);
-              return (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setSelectedRole(code)}
-                  className={`rounded-lg px-3.5 py-2 text-white flex items-center justify-between gap-2 transition-all ${
-                    isSelected
-                      ? 'ring-2 ring-amber-400 ring-offset-2 scale-[1.02]'
-                      : 'opacity-90 hover:opacity-100'
-                  }`}
-                  style={{
-                    width: `${widthPct}%`,
-                    minWidth: '240px',
-                    backgroundColor: meta.color,
-                  }}
-                >
-                  <span className="flex items-center gap-2 text-left min-w-0">
-                    <span className="font-mono text-[11px] font-bold bg-white/20 px-1.5 py-0.5 rounded shrink-0">
-                      {code}
-                    </span>
-                    <span className="text-xs font-semibold truncate">{meta.fullTitle}</span>
-                  </span>
-                  <span className="text-[10px] font-mono opacity-90 shrink-0 tabular-nums">
-                    {meta.individualPct !== null ? `${meta.individualPct}%` : 'Top'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right: Sign-In Card */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span
-                className={`text-xs font-bold px-2.5 py-1 rounded-full border ${selectedMeta.badgeClass}`}
-              >
-                {selectedMeta.code} · Rank #{selectedMeta.rankLevel}
-              </span>
-              <Lock className="w-4 h-4 text-slate-400" />
-            </div>
-            <h3 className="font-display text-2xl font-bold text-[#0B2545]">
-              {selectedMeta.fullTitle}
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">{selectedMeta.description}</p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <p className="text-slate-500 font-medium">Commission Slice</p>
-              <p className="font-mono font-bold text-base text-[#0B2545] mt-0.5 tabular-nums">
-                {selectedMeta.individualPct !== null
-                  ? `${selectedMeta.individualPct}%`
-                  : 'Oversight'}
+    <div className="min-h-screen bg-[#F4F7FA] flex flex-col">
+      {/* Standalone Staff Header (separate from main public website) */}
+      <header className="bg-[#0B1628] text-white border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center h-10 px-2 py-1 rounded-lg bg-[#040C20] ring-1 ring-amber-400/80 shrink-0">
+              <img
+                src="/assets/aistudio/image_9fcc2bbb.png"
+                alt="AJA Real Ventures"
+                className="h-full w-auto object-contain"
+              />
+            </span>
+            <div className="min-w-0">
+              <p className="font-display font-bold text-sm sm:text-base truncate">
+                AJA Staff &amp; Management Portal
               </p>
-              <p className="text-[10px] text-slate-500">
-                {selectedMeta.cumulativePct !== null
-                  ? `Cumulative: ${selectedMeta.cumulativePct}%`
-                  : 'No separate share'}
-              </p>
-            </div>
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <p className="text-slate-500 font-medium">Next Promotion</p>
-              <p className="font-mono font-bold text-base text-[#0284C7] mt-0.5">
-                {selectedMeta.nextPromotion ?? 'Leadership'}
-              </p>
-              <p className="text-[10px] text-slate-500">
-                {selectedMeta.code === 'CC'
-                  ? '1 S&ED reports'
-                  : selectedMeta.requiredDirectCount
-                    ? `${selectedMeta.requiredDirectCount} direct ${selectedMeta.code}`
-                    : 'Chairman appoints'}
+              <p className="text-[11px] text-sky-300 font-mono truncate">
+                aparealventures.com/STAFF-LOGIN
               </p>
             </div>
           </div>
 
-          {signInError && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-              {signInError}
-            </div>
+          {onNavigateHome && (
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Website
+            </button>
           )}
+        </div>
+      </header>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleLogin}
-            className="w-full py-3 px-4 rounded-xl bg-[#0B2545] hover:bg-[#0284C7] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-          >
-            <LogIn className="w-4 h-4" />
-            {busy ? 'Signing in…' : `Sign In with Google (${selectedMeta.code})`}
-          </button>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div className="text-center max-w-2xl mx-auto space-y-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
+            <Crown className="w-3.5 h-3.5" />
+            Private Staff Portal · Firebase Backed
+          </span>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B2545]">
+            {mode === 'login' ? 'Staff Member Sign In' : 'Create Your Staff Account'}
+          </h1>
+          <p className="text-sm text-slate-600">
+            {mode === 'login'
+              ? 'Sign in with your registered username & password. Your session stays active across the portal and main website.'
+              : 'Register directly as a Marketing Manager (MM) without waiting for Admin approval — or enter an optional referral code if you were given one.'}
+          </p>
+        </div>
 
-          <button
-            type="button"
-            onClick={onOpenPublicTables}
-            className="w-full py-2.5 px-4 rounded-xl border border-slate-300 hover:border-[#0284C7] text-slate-700 hover:text-[#0284C7] font-semibold text-xs transition-colors"
-          >
-            Preview Official Promotion Policy &amp; Commission Tables
-          </button>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Primary Auth Card */}
+          <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 space-y-5 shadow-sm">
+            {/* Tabs: Sign In vs Join / Register */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'login'
+                    ? 'bg-[#0B2545] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LogIn className="w-4 h-4" />
+                Staff Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('register')}
+                className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === 'register'
+                    ? 'bg-[#0284C7] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                Join / Register
+              </button>
+            </div>
 
-          <div className="pt-3 border-t border-slate-100 space-y-2 text-[11px] text-slate-500">
-            <p className="flex items-start gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-              Role verification is enforced on the backend—selecting a lane here cannot elevate permissions.
-            </p>
-            <p className="flex items-start gap-1.5">
-              <UserPlus className="w-3.5 h-3.5 text-[#0284C7] shrink-0 mt-0.5" />
-              New employees can submit an onboarding request after signing in (assigned pending MM review).
-            </p>
+            {displayError && (
+              <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                {displayError}
+              </div>
+            )}
+
+            {mode === 'login' ? (
+              <form onSubmit={handleCredentialSubmit} className="space-y-4">
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-slate-700">Username or Email</span>
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    value={loginId}
+                    onChange={(e) => setLoginId(e.target.value)}
+                    placeholder="e.g. ravi.mm or email@example.com"
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7]/40 focus:border-[#0284C7]"
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-slate-700">Password</span>
+                  <div className="relative">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full px-3.5 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7]/40 focus:border-[#0284C7]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      aria-label={showPass ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 px-4 rounded-xl bg-[#0B2545] hover:bg-[#0284C7] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  <LogIn className="w-4 h-4" />
+                  {busy ? 'Signing in…' : 'Sign In to Staff Portal'}
+                </button>
+
+                <div className="relative py-1">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200" />
+                  </div>
+                  <div className="relative flex justify-center text-[11px] uppercase">
+                    <span className="bg-white px-2.5 text-slate-400 font-semibold">
+                      Or Admin Google Login
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 rounded-xl border border-slate-300 hover:border-[#0B2545] bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
+                  Admin Sign In with Google
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                {/* Step 1: Optional Referral Code */}
+                <div className="space-y-1.5 text-xs">
+                  <label className="font-semibold text-slate-700 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#0284C7]" />
+                    Referral Code{' '}
+                    <span className="text-slate-400 font-normal">
+                      (optional — leave blank to join as MM)
+                    </span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={refCodeInput}
+                      onChange={(e) => {
+                        setRefCodeInput(e.target.value.toUpperCase());
+                        if (verifiedRef) setVerifiedRef(null);
+                      }}
+                      placeholder="Optional (e.g. AJA-MM-4F9K2X)"
+                      className="flex-1 px-3.5 py-2.5 border border-slate-300 rounded-xl font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-[#0284C7]/40 focus:border-[#0284C7]"
+                    />
+                    <button
+                      type="button"
+                      disabled={verifyingRef || !refCodeInput.trim()}
+                      onClick={() => void handleVerifyCode()}
+                      className="px-4 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#0284C7] text-white text-xs font-semibold shrink-0 disabled:opacity-50"
+                    >
+                      {verifyingRef ? 'Checking…' : 'Verify'}
+                    </button>
+                  </div>
+                </div>
+
+                {verifiedRef && (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 flex items-start gap-2.5 text-xs text-emerald-900">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        Referral code verified: {verifiedRef.code}
+                      </p>
+                      <p>
+                        Assigned Rank:{' '}
+                        <strong>
+                          {verifiedRef.designation} — {DESIGNATIONS[verifiedRef.designation].fullTitle}
+                        </strong>
+                      </p>
+                      {verifiedRef.reportingManagerName && (
+                        <p>
+                          Reports To: <strong>{verifiedRef.reportingManagerName}</strong> (
+                          {verifiedRef.reportingManagerId})
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 2: Member Credentials */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">Full Name *</span>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Enter your full name"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Username *</span>
+                    <input
+                      type="text"
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                      placeholder="e.g. ravi.mm"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Phone</span>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 9XXXXXXXXX"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">
+                      Email <span className="text-slate-400 font-normal">(optional — leave blank to use username login)</span>
+                    </span>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Optional email address"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Password * (min 6 chars)</span>
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="Create password"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Confirm Password *</span>
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={regConfirm}
+                      onChange={(e) => setRegConfirm(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+                    />
+                  </label>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={showPass}
+                    onChange={(e) => setShowPass(e.target.checked)}
+                  />
+                  Show passwords
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  {busy
+                    ? 'Creating Account…'
+                    : verifiedRef
+                      ? `Create ${verifiedRef.designation} Account & Sign In`
+                      : 'Create Staff Account (MM) & Sign In'}
+                </button>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 space-y-2 text-[11px] text-slate-500">
+              <p className="flex items-start gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                Passwords are secured by Firebase Authentication. Registered member details are saved directly to Firebase and can be exported to Excel (.xlsx) after sign-in.
+              </p>
+            </div>
+          </div>
+
+          {/* Right: 9-Rank Hierarchy Reference */}
+          <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base text-[#0B2545]">
+                Official 9-Rank Hierarchy (Chairman Club → MM)
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500">Direct Team Tree</span>
+            </div>
+
+            <div className="flex flex-col items-center gap-1.5">
+              {DESIGNATION_ORDER_DESC.map((code, idx) => {
+                const meta = DESIGNATIONS[code];
+                const isSelected = activeMeta.code === code;
+                const widthPct = Math.min(100, 42 + idx * 7.2);
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setSelectedRole(code)}
+                    className={`rounded-lg px-3.5 py-2 text-white flex items-center justify-between gap-2 transition-all ${
+                      isSelected
+                        ? 'ring-2 ring-amber-400 ring-offset-2 scale-[1.01]'
+                        : 'opacity-90 hover:opacity-100'
+                    }`}
+                    style={{
+                      width: `${widthPct}%`,
+                      minWidth: '230px',
+                      backgroundColor: meta.color,
+                    }}
+                  >
+                    <span className="flex items-center gap-2 text-left min-w-0">
+                      <span className="font-mono text-[11px] font-bold bg-white/20 px-1.5 py-0.5 rounded shrink-0">
+                        {code}
+                      </span>
+                      <span className="text-xs font-semibold truncate">{meta.fullTitle}</span>
+                    </span>
+                    <span className="text-[10px] font-mono opacity-90 shrink-0 tabular-nums">
+                      {meta.individualPct !== null ? `${meta.individualPct}%` : 'Top'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0B2545]">
+                  {activeMeta.code} · {activeMeta.fullTitle}
+                </span>
+                <span className="font-mono text-[#0284C7] font-semibold">
+                  Rank #{activeMeta.rankLevel}
+                </span>
+              </div>
+              <p className="text-slate-600 leading-relaxed">{activeMeta.description}</p>
+            </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

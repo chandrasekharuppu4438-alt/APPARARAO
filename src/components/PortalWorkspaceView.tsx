@@ -1,6 +1,8 @@
 import {
+  ArrowLeft,
   Award,
   Crown,
+  FileSpreadsheet,
   GitBranch,
   LogOut,
   RefreshCw,
@@ -14,14 +16,15 @@ import {
   DEFAULT_PROMOTION_RULES,
   DESIGNATION_ORDER_DESC,
   DESIGNATIONS,
-  generateSampleOrganization,
   type DesignationCode,
   type EmployeeRecord,
 } from '../data/promotionCommissionPolicy';
 import {
   approveAndPayAllocation,
   createOrUpdateSaleRecord,
+  createReferralCodeByAdmin,
   decidePromotionApplication,
+  deleteReferralCodeByAdmin,
   generateCommissionForSale,
   loadAdminPortalDataset,
   loadMyEmployeeByEmail,
@@ -29,11 +32,13 @@ import {
   saveEmployeeByAdmin,
   savePerformanceTarget,
   savePromotionRules,
-  seedSampleOrganizationData,
   submitPromotionApplication,
+  toggleReferralCodeStatus,
   updateSaleStage,
+  verifyReferralCode,
   type PortalDataset,
 } from '../lib/portalService';
+import { exportMyEmployeeExcel, exportPortalDatasetExcel } from '../utils/exportExcel';
 import { useFirebase } from './FirebaseProvider';
 import { AdminManagementTab } from './portal/AdminManagementTab';
 import { CommissionTablesPanel } from './portal/CommissionTablesPanel';
@@ -43,10 +48,23 @@ import { PortalAuthGate } from './portal/PortalAuthGate';
 
 type PortalTab = 'growth' | 'tree' | 'tables' | 'admin';
 
-export function PortalWorkspaceView() {
-  const { authReady, user, isAdmin, signInError, signInWithGoogle, signOut } = useFirebase();
+export function PortalWorkspaceView({
+  onNavigateHome,
+}: {
+  onNavigateHome?: () => void;
+}) {
+  const {
+    authReady,
+    user,
+    isAdmin,
+    signInError,
+    clearSignInError,
+    signInWithGoogle,
+    signInWithUsernameOrEmail,
+    registerWithReferralCode,
+    signOut,
+  } = useFirebase();
   const [activeTab, setActiveTab] = useState<PortalTab>('growth');
-  const [publicPreview, setPublicPreview] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dataset, setDataset] = useState<PortalDataset>({
@@ -60,17 +78,16 @@ export function PortalWorkspaceView() {
     unallocatedLedger: [],
     auditLogs: [],
     notifications: [],
+    referralCodes: [],
   });
   const [myEmployee, setMyEmployee] = useState<EmployeeRecord | null>(null);
   const [previewDesig, setPreviewDesig] = useState<DesignationCode | null>(null);
 
-  // Onboarding request form for signed-in users with no employee profile yet
+  // Onboarding fallback if a Google-authenticated user has no employee record yet
   const [reqName, setReqName] = useState('');
   const [reqPhone, setReqPhone] = useState('');
   const [reqBusy, setReqBusy] = useState(false);
   const [reqMsg, setReqMsg] = useState<string | null>(null);
-
-  const sampleOrg = useMemo(() => generateSampleOrganization(), []);
 
   const refreshData = useCallback(async () => {
     if (!user) return;
@@ -82,8 +99,8 @@ export function PortalWorkspaceView() {
         setDataset(data);
         const own = data.employees.find(
           (e) =>
-            e.email.toLowerCase() === (user.email || '').toLowerCase() ||
-            e.authUid === user.uid
+            e.authUid === user.uid ||
+            (user.email && e.email.toLowerCase() === user.email.toLowerCase())
         );
         setMyEmployee(own ?? null);
       } else {
@@ -107,31 +124,23 @@ export function PortalWorkspaceView() {
     }
   }, [authReady, user, refreshData]);
 
-  // Effective employee record for Employee Growth tab:
-  // - Regular employee sees strictly their own verified Firestore profile.
-  // - Verified Super Admin can preview any of the 9 ranks using either live or sample records.
-  const effectiveEmployees = dataset.employees.length > 0 ? dataset.employees : isAdmin ? sampleOrg.employees : [];
-  const activePreviewEmployee = useMemo<EmployeeRecord | null>(() => {
+  // Real Firestore records only (no sample/fake employees)
+  const realEmployees = dataset.employees;
+  const activeEmployee = useMemo<EmployeeRecord | null>(() => {
     if (previewDesig && isAdmin) {
-      return (
-        effectiveEmployees.find((e) => e.designation === previewDesig) ??
-        sampleOrg.employees.find((e) => e.designation === previewDesig) ??
-        null
-      );
+      return realEmployees.find((e) => e.designation === previewDesig) ?? null;
     }
     if (myEmployee) return myEmployee;
-    if (isAdmin) {
+    if (isAdmin && realEmployees.length > 0) {
       return (
-        effectiveEmployees.find((e) => e.designation === 'CC') ??
-        effectiveEmployees.find((e) => e.employeeId === 'ARV-MM-001') ??
-        effectiveEmployees[0] ??
+        realEmployees.find((e) => e.designation === 'CC') ??
+        realEmployees[0] ??
         null
       );
     }
     return null;
-  }, [previewDesig, isAdmin, effectiveEmployees, myEmployee, sampleOrg.employees]);
+  }, [previewDesig, isAdmin, realEmployees, myEmployee]);
 
-  // Signed-out view (or public policy preview)
   if (!authReady) {
     return (
       <div className="py-24 text-center text-sm text-slate-500">
@@ -140,79 +149,24 @@ export function PortalWorkspaceView() {
     );
   }
 
-  if (!user && !publicPreview) {
+  if (!user) {
     return (
-      <div className="bg-[#F4F7FA] min-h-[75vh]">
-        <PortalAuthGate
-          signInError={signInError}
-          onGoogleSignIn={signInWithGoogle}
-          onOpenPublicTables={() => {
-            setPublicPreview(true);
-            setActiveTab('tables');
-          }}
-        />
-      </div>
+      <PortalAuthGate
+        signInError={signInError}
+        onClearError={clearSignInError}
+        onGoogleSignIn={signInWithGoogle}
+        onCredentialSignIn={signInWithUsernameOrEmail}
+        onVerifyReferral={verifyReferralCode}
+        onRegisterWithReferral={registerWithReferralCode}
+        onNavigateHome={onNavigateHome}
+      />
     );
   }
 
-  if (!user && publicPreview) {
-    return (
-      <div className="bg-[#F4F7FA] min-h-[75vh] py-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                Policy Reference Preview
-              </p>
-              <h1 className="font-display text-xl font-bold text-[#0B2545]">
-                Official Promotion Hierarchy &amp; Commission Tables
-              </h1>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('tables')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  activeTab === 'tables' ? 'bg-[#0B2545] text-white' : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                Commission Tables
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('tree')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  activeTab === 'tree' ? 'bg-[#0B2545] text-white' : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                Sample 9-Rank Pyramid
-              </button>
-              <button
-                type="button"
-                onClick={() => setPublicPreview(false)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#0284C7] text-white text-xs font-semibold"
-              >
-                Back to Sign In
-              </button>
-            </div>
-          </div>
-
-          {activeTab === 'tree' ? (
-            <OrgPromotionTree
-              employees={sampleOrg.employees}
-              rules={DEFAULT_PROMOTION_RULES}
-              targets={DEFAULT_PERFORMANCE_TARGETS}
-            />
-          ) : (
-            <CommissionTablesPanel />
-          )}
-        </div>
-      </div>
-    );
-  }
+  const exportTarget = activeEmployee ?? myEmployee;
 
   return (
-    <div className="bg-[#F4F7FA] min-h-[80vh] py-6">
+    <div className="bg-[#F4F7FA] min-h-screen py-6">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         {/* Signed-In Header Strip */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
@@ -232,11 +186,15 @@ export function PortalWorkspaceView() {
                 )}
               </div>
               <p className="text-xs text-slate-500 truncate">
-                Signed in as <strong className="text-slate-700">{user?.email}</strong>
+                Signed in as{' '}
+                <strong className="text-slate-700">
+                  {myEmployee?.username ? `@${myEmployee.username}` : user?.email}
+                </strong>
                 {myEmployee && (
                   <span>
                     {' '}
-                    · {myEmployee.employeeId} ({DESIGNATIONS[myEmployee.designation].code} · {myEmployee.status})
+                    · {myEmployee.employeeId} ({DESIGNATIONS[myEmployee.designation].code} ·{' '}
+                    {myEmployee.status})
                   </span>
                 )}
               </p>
@@ -244,9 +202,9 @@ export function PortalWorkspaceView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
+            {isAdmin && realEmployees.length > 0 && (
               <label className="inline-flex items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-                <span className="text-slate-500 font-semibold">Preview Rank:</span>
+                <span className="text-slate-500 font-semibold">View Rank:</span>
                 <select
                   value={previewDesig ?? ''}
                   onChange={(e) => {
@@ -265,6 +223,16 @@ export function PortalWorkspaceView() {
                 </select>
               </label>
             )}
+            {exportTarget && (
+              <button
+                type="button"
+                onClick={() => exportMyEmployeeExcel(exportTarget)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white transition-colors"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Download My Data (.xlsx)
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void refreshData()}
@@ -274,6 +242,16 @@ export function PortalWorkspaceView() {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
+            {onNavigateHome && (
+              <button
+                type="button"
+                onClick={onNavigateHome}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B2545]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Main Website
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void signOut()}
@@ -327,12 +305,11 @@ export function PortalWorkspaceView() {
           <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl mx-auto space-y-4">
             <div className="flex items-center gap-2 text-[#0B2545]">
               <UserPlus className="w-5 h-5 text-[#0284C7]" />
-              <h2 className="font-display font-bold text-xl">Request Employee Access</h2>
+              <h2 className="font-display font-bold text-xl">Complete Your Staff Profile</h2>
             </div>
             <p className="text-xs text-slate-600">
-              Your email (<strong>{user?.email}</strong>) is not yet linked to an active employee ID.
-              Submit a request below—Super Admin will verify your designation and reporting manager.
-              New requests always start at <strong>MM (Pending)</strong>.
+              Your account (<strong>{user?.email}</strong>) does not have a staff record yet.
+              Save your details below directly to Firebase as a Marketing Manager (MM).
             </p>
             <div className="space-y-3 text-xs">
               <label className="block space-y-1">
@@ -367,7 +344,7 @@ export function PortalWorkspaceView() {
                       phone: reqPhone,
                     });
                     setMyEmployee(created);
-                    setReqMsg(`Request submitted (${created.employeeId}). Pending Admin activation.`);
+                    setReqMsg(`Profile saved (${created.employeeId}).`);
                   } catch (err) {
                     setReqMsg(err instanceof Error ? err.message : 'Submission failed.');
                   } finally {
@@ -376,50 +353,67 @@ export function PortalWorkspaceView() {
                 }}
                 className="w-full py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#0284C7] text-white font-semibold"
               >
-                {reqBusy ? 'Submitting…' : 'Submit Employee Registration Request'}
+                {reqBusy ? 'Saving…' : 'Save My Staff Profile'}
               </button>
             </div>
           </div>
         )}
 
-        {/* Active Tab Content */}
-        {activeTab === 'growth' && activePreviewEmployee && (
-          <div className="space-y-3">
-            {isAdmin && dataset.employees.length === 0 && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
-                <strong>Preview Mode:</strong> Showing sample hierarchy data until you add employees or click <em>Seed Sample 9-Rank Tree</em> inside the Admin tab.
-              </div>
-            )}
-            <EmployeeGrowthTab
-              employee={activePreviewEmployee}
-              allEmployees={effectiveEmployees}
-              rules={dataset.rules}
-              targets={dataset.targets}
-              applications={dataset.applications}
-              allocations={dataset.allocations}
-              notifications={dataset.notifications}
-              canSubmitApplication={dataset.employees.some(
-                (e) => e.employeeId === activePreviewEmployee.employeeId
-              )}
-              onSubmitApplication={async (nextDesig, eligibleCount, requiredCount) => {
-                await submitPromotionApplication(
-                  activePreviewEmployee,
-                  nextDesig,
-                  eligibleCount,
-                  requiredCount
-                );
-                await refreshData();
-              }}
-            />
+        {/* Active Tab Content — Real Firebase Records Only */}
+        {activeTab === 'growth' && activeEmployee && (
+          <EmployeeGrowthTab
+            employee={activeEmployee}
+            allEmployees={realEmployees.length > 0 ? realEmployees : [activeEmployee]}
+            rules={dataset.rules}
+            targets={dataset.targets}
+            applications={dataset.applications}
+            allocations={dataset.allocations}
+            notifications={dataset.notifications}
+            canSubmitApplication={Boolean(myEmployee || realEmployees.some((e) => e.employeeId === activeEmployee.employeeId))}
+            onSubmitApplication={async (nextDesig, eligibleCount, requiredCount) => {
+              await submitPromotionApplication(
+                activeEmployee,
+                nextDesig,
+                eligibleCount,
+                requiredCount
+              );
+              await refreshData();
+            }}
+          />
+        )}
+
+        {activeTab === 'growth' && isAdmin && !activeEmployee && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <h2 className="font-display font-bold text-lg text-[#0B2545]">
+              No Registered Staff Records Yet
+            </h2>
+            <p className="text-xs text-slate-600 max-w-md mx-auto">
+              All sample/fake records have been removed. Register a real member on{' '}
+              <span className="font-mono text-[#0284C7]">/STAFF-LOGIN</span> or add employees inside
+              the <strong>Admin, Approvals &amp; Finance</strong> tab.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin')}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+            >
+              Open Admin &amp; Excel Export
+            </button>
           </div>
         )}
 
         {activeTab === 'tree' && (
-          <OrgPromotionTree
-            employees={effectiveEmployees.length > 0 ? effectiveEmployees : sampleOrg.employees}
-            rules={dataset.rules}
-            targets={dataset.targets}
-          />
+          realEmployees.length > 0 || myEmployee ? (
+            <OrgPromotionTree
+              employees={realEmployees.length > 0 ? realEmployees : myEmployee ? [myEmployee] : []}
+              rules={dataset.rules}
+              targets={dataset.targets}
+            />
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-600">
+              No registered employees in Firebase yet. Your real organization tree will appear here as members join.
+            </div>
+          )
         )}
 
         {activeTab === 'tables' && <CommissionTablesPanel />}
@@ -432,10 +426,7 @@ export function PortalWorkspaceView() {
               await saveEmployeeByAdmin(emp, user?.email || 'admin', prevMgr);
               await refreshData();
             }}
-            onSeedSample={async () => {
-              await seedSampleOrganizationData(user?.email || 'admin');
-              await refreshData();
-            }}
+            onExportExcel={() => exportPortalDatasetExcel(dataset)}
             onSaveRules={async (rules) => {
               await savePromotionRules(rules, user?.email || 'admin');
               await refreshData();
@@ -464,6 +455,22 @@ export function PortalWorkspaceView() {
             }}
             onDecideApplication={async (app, decision, note) => {
               await decidePromotionApplication(app, decision, note, user?.email || 'admin');
+              await refreshData();
+            }}
+            onCreateReferralCode={async (payload) => {
+              const created = await createReferralCodeByAdmin({
+                ...payload,
+                actorEmail: user?.email || 'admin',
+              });
+              await refreshData();
+              return created;
+            }}
+            onToggleReferralCode={async (code, active) => {
+              await toggleReferralCodeStatus(code, active, user?.email || 'admin');
+              await refreshData();
+            }}
+            onDeleteReferralCode={async (code) => {
+              await deleteReferralCodeByAdmin(code, user?.email || 'admin');
               await refreshData();
             }}
           />

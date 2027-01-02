@@ -1,14 +1,20 @@
 import {
+  Ban,
+  Check,
   CheckCircle2,
   ClipboardList,
-  Database,
+  Copy,
   FileCheck2,
+  FileSpreadsheet,
   IndianRupee,
+  KeyRound,
   Landmark,
+  Link2,
   Play,
   Plus,
   Settings,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -27,13 +33,17 @@ import {
   type PropertySaleRecord,
   type SaleStage,
 } from '../../data/promotionCommissionPolicy';
-import type { CommissionTransactionDoc, PortalDataset } from '../../lib/portalService';
+import type {
+  CommissionTransactionDoc,
+  PortalDataset,
+  ReferralCodeDoc,
+} from '../../lib/portalService';
 
 interface AdminManagementTabProps {
   dataset: PortalDataset;
   actorEmail: string;
   onSaveEmployee: (emp: EmployeeRecord, prevManagerId?: string | null) => Promise<void>;
-  onSeedSample: () => Promise<void>;
+  onExportExcel: () => void;
   onSaveRules: (rules: PromotionRule[]) => Promise<void>;
   onSaveTarget: (target: PerformanceTargetConfig) => Promise<void>;
   onCreateSale: (sale: PropertySaleRecord) => Promise<void>;
@@ -50,14 +60,24 @@ interface AdminManagementTabProps {
     decision: 'manager_verified' | 'approve_and_promote' | 'reject',
     note: string
   ) => Promise<void>;
+  onCreateReferralCode: (payload: {
+    customCode?: string;
+    designation: DesignationCode;
+    reportingManagerId: string | null;
+    reportingManagerName: string | null;
+    maxUses: number;
+    note: string;
+  }) => Promise<ReferralCodeDoc>;
+  onToggleReferralCode: (code: string, active: boolean) => Promise<void>;
+  onDeleteReferralCode: (code: string) => Promise<void>;
 }
 
-type AdminSubTab = 'employees' | 'approvals' | 'finance' | 'rules';
+type AdminSubTab = 'employees' | 'referrals' | 'approvals' | 'finance' | 'rules';
 
 export function AdminManagementTab({
   dataset,
   onSaveEmployee,
-  onSeedSample,
+  onExportExcel,
   onSaveRules,
   onSaveTarget,
   onCreateSale,
@@ -65,11 +85,30 @@ export function AdminManagementTab({
   onGenerateCommission,
   onApproveOrPay,
   onDecideApplication,
+  onCreateReferralCode,
+  onToggleReferralCode,
+  onDeleteReferralCode,
 }: AdminManagementTabProps) {
   const [subTab, setSubTab] = useState<AdminSubTab>('employees');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<PolicyTestResult[] | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Referral code generator form state
+  const [refForm, setRefForm] = useState<{
+    customCode: string;
+    designation: DesignationCode;
+    reportingManagerId: string;
+    maxUses: number;
+    note: string;
+  }>({
+    customCode: '',
+    designation: 'MM',
+    reportingManagerId: '',
+    maxUses: 1,
+    note: '',
+  });
 
   // Employee form state
   const [empForm, setEmpForm] = useState<EmployeeRecord>({
@@ -156,6 +195,7 @@ export function AdminManagementTab({
           {(
             [
               ['employees', 'Employees & Hierarchy', Users],
+              ['referrals', `Referral Codes (${dataset.referralCodes.length})`, KeyRound],
               ['approvals', `Promotions (${dataset.applications.filter((a) => a.status === 'under_review' || a.status === 'manager_verified').length})`, FileCheck2],
               ['finance', 'Sales & Commission Ledger', IndianRupee],
               ['rules', 'Rules, Targets & Audit', Settings],
@@ -179,11 +219,11 @@ export function AdminManagementTab({
 
         <button
           type="button"
-          onClick={() => wrap('Loading sample 9-rank hierarchy', onSeedSample)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold"
+          onClick={onExportExcel}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
         >
-          <Database className="w-3.5 h-3.5" />
-          Seed Sample 9-Rank Tree
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          Export Excel (.xlsx)
         </button>
       </div>
 
@@ -402,7 +442,8 @@ export function AdminManagementTab({
                       <td className="py-2 px-2">
                         <p className="font-semibold text-[#0B2545]">{emp.name}</p>
                         <p className="font-mono text-[10px] text-slate-500">
-                          {emp.employeeId} · {emp.email}
+                          {emp.employeeId}
+                          {emp.username ? ` · @${emp.username}` : ''} · {emp.email}
                         </p>
                       </td>
                       <td className="py-2 px-2 font-bold">{emp.designation}</td>
@@ -424,13 +465,265 @@ export function AdminManagementTab({
                   {dataset.employees.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-500">
-                        No employees yet. Create one on the left or click &ldquo;Seed Sample 9-Rank Tree&rdquo;.
+                        No registered employees yet. Add one on the left or register at /STAFF-LOGIN.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Tab: Admin Referral Codes */}
+      {subTab === 'referrals' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const mgr = dataset.employees.find(
+                (m) => m.employeeId === refForm.reportingManagerId
+              );
+              void wrap('Generating referral code', async () => {
+                await onCreateReferralCode({
+                  customCode: refForm.customCode,
+                  designation: refForm.designation,
+                  reportingManagerId: mgr?.employeeId ?? null,
+                  reportingManagerName: mgr?.name ?? null,
+                  maxUses: refForm.maxUses,
+                  note: refForm.note,
+                });
+                setRefForm({
+                  customCode: '',
+                  designation: refForm.designation,
+                  reportingManagerId: refForm.reportingManagerId,
+                  maxUses: 1,
+                  note: '',
+                });
+              });
+            }}
+            className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+          >
+            <h3 className="font-display font-bold text-base text-[#0B2545] flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#0284C7]" />
+              Generate Referral Code
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Share this code or link with a new team member. They register at{' '}
+              <span className="font-mono text-[#0284C7]">/STAFF-LOGIN</span> with their own
+              username &amp; password, and receive the exact designation and reporting manager below.
+            </p>
+            <div className="space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Assigned Designation</span>
+                <select
+                  value={refForm.designation}
+                  onChange={(e) =>
+                    setRefForm({ ...refForm, designation: e.target.value as DesignationCode })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                >
+                  {DESIGNATION_ORDER_ASC.map((code) => (
+                    <option key={code} value={code}>
+                      {code} — {DESIGNATIONS[code].fullTitle}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Reporting Manager (Optional)</span>
+                <select
+                  value={refForm.reportingManagerId}
+                  onChange={(e) =>
+                    setRefForm({ ...refForm, reportingManagerId: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                >
+                  <option value="">None / Assign later</option>
+                  {dataset.employees.map((m) => (
+                    <option key={m.employeeId} value={m.employeeId}>
+                      {m.employeeId} · {m.designation} ({m.name})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-slate-700">Custom Code (Optional)</span>
+                  <input
+                    value={refForm.customCode}
+                    onChange={(e) =>
+                      setRefForm({ ...refForm, customCode: e.target.value.toUpperCase() })
+                    }
+                    placeholder="Auto-generated"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-slate-700">Max Uses</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={refForm.maxUses}
+                    onChange={(e) =>
+                      setRefForm({
+                        ...refForm,
+                        maxUses: Math.max(1, Math.min(500, Number(e.target.value) || 1)),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Note (Internal)</span>
+                <input
+                  value={refForm.note}
+                  onChange={(e) => setRefForm({ ...refForm, note: e.target.value })}
+                  placeholder="e.g. Vijayawada North batch"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold"
+            >
+              Generate Referral Code
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h3 className="font-display font-bold text-base text-[#0B2545]">
+              Issued Referral Codes ({dataset.referralCodes.length})
+            </h3>
+            {dataset.referralCodes.length === 0 ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-8 border border-dashed border-slate-200 text-center">
+                No referral codes yet. Create one on the left to invite new staff members.
+              </p>
+            ) : (
+              <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 border-y border-slate-200 text-slate-600 uppercase">
+                    <tr>
+                      <th className="py-2 px-2 text-left">Code</th>
+                      <th className="py-2 px-2 text-left">Rank / Manager</th>
+                      <th className="py-2 px-2 text-left">Uses</th>
+                      <th className="py-2 px-2 text-left">Status</th>
+                      <th className="py-2 px-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {dataset.referralCodes.map((rc) => {
+                      const exhausted = rc.usedCount >= rc.maxUses;
+                      const inviteUrl = `https://aparealventures.com/STAFF-LOGIN?ref=${encodeURIComponent(rc.code)}`;
+                      return (
+                        <tr key={rc.code} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-2">
+                            <p className="font-mono font-bold text-[#0B2545]">{rc.code}</p>
+                            {rc.note && (
+                              <p className="text-[10px] text-slate-500 truncate max-w-[160px]">
+                                {rc.note}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <p className="font-bold text-slate-800">{rc.designation}</p>
+                            <p className="text-[10px] text-slate-500">
+                              {rc.reportingManagerId || 'No manager'}
+                            </p>
+                          </td>
+                          <td className="py-2.5 px-2 font-mono tabular-nums">
+                            {rc.usedCount} / {rc.maxUses}
+                            {rc.lastUsedBy && (
+                              <p className="text-[10px] text-slate-400">@{rc.lastUsedBy}</p>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2">
+                            {!rc.active ? (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                Revoked
+                              </span>
+                            ) : exhausted ? (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                Used Up
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                Active
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Copy Code"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(rc.code);
+                                  setCopiedKey(`code:${rc.code}`);
+                                  setTimeout(() => setCopiedKey(null), 1500);
+                                }}
+                                className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                              >
+                                {copiedKey === `code:${rc.code}` ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                title="Copy Invite Link"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(inviteUrl);
+                                  setCopiedKey(`link:${rc.code}`);
+                                  setTimeout(() => setCopiedKey(null), 1500);
+                                }}
+                                className="p-1.5 rounded hover:bg-sky-100 text-[#0284C7]"
+                              >
+                                {copiedKey === `link:${rc.code}` ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Link2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                title={rc.active ? 'Revoke Code' : 'Reactivate Code'}
+                                onClick={() =>
+                                  wrap(rc.active ? `Revoking ${rc.code}` : `Activating ${rc.code}`, () =>
+                                    onToggleReferralCode(rc.code, !rc.active)
+                                  )
+                                }
+                                className="p-1.5 rounded hover:bg-amber-100 text-amber-700"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Delete Code"
+                                onClick={() =>
+                                  wrap(`Deleting ${rc.code}`, () => onDeleteReferralCode(rc.code))
+                                }
+                                className="p-1.5 rounded hover:bg-rose-100 text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

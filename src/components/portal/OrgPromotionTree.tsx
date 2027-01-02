@@ -19,9 +19,7 @@ interface OrgPromotionTreeProps {
 
 export function OrgPromotionTree({ employees, rules, targets }: OrgPromotionTreeProps) {
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(
-    employees.find((e) => e.employeeId === 'ARV-MM-001')?.employeeId ??
-      employees[0]?.employeeId ??
-      null
+    employees[0]?.employeeId ?? null
   );
   const [selectedRank, setSelectedRank] = useState<DesignationCode | 'ALL'>('ALL');
 

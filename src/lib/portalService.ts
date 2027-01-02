@@ -1,7 +1,10 @@
 import {
   collection,
+  deleteDoc,
   doc,
+  getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
@@ -12,10 +15,8 @@ import {
 } from 'firebase/firestore';
 import {
   calculateTransactionAllocations,
-  COMMISSION_POLICY_CONFIG,
   DEFAULT_PERFORMANCE_TARGETS,
   DEFAULT_PROMOTION_RULES,
-  generateSampleOrganization,
   resolveReportingChainSnapshot,
   type ChainSnapshotSlot,
   type CommissionAllocationRow,
@@ -76,6 +77,20 @@ export interface PortalNotificationDoc {
   createdAt: string;
 }
 
+export interface ReferralCodeDoc {
+  code: string;
+  designation: DesignationCode;
+  reportingManagerId: string | null;
+  reportingManagerName: string | null;
+  maxUses: number;
+  usedCount: number;
+  active: boolean;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  lastUsedBy?: string;
+}
+
 export interface PortalDataset {
   employees: EmployeeRecord[];
   rules: PromotionRule[];
@@ -87,6 +102,7 @@ export interface PortalDataset {
   unallocatedLedger: UnallocatedLedgerDoc[];
   auditLogs: AuditLogDoc[];
   notifications: PortalNotificationDoc[];
+  referralCodes: ReferralCodeDoc[];
 }
 
 function nowIso() {
@@ -97,26 +113,170 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+export function isValidUsernameFormat(username: string): boolean {
+  return /^[a-z0-9._-]{3,32}$/.test(username);
+}
+
+export function usernameToAuthEmail(username: string): string {
+  return `${normalizeUsername(username)}@staff.aparealventures.com`;
+}
+
+export function normalizeReferralCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+export function isValidReferralCodeFormat(code: string): boolean {
+  return /^[A-Z0-9-]{4,32}$/.test(code);
+}
+
+export async function verifyReferralCode(rawCode: string): Promise<ReferralCodeDoc> {
+  const code = normalizeReferralCode(rawCode);
+  if (!isValidReferralCodeFormat(code)) {
+    throw new Error('Enter a valid referral code (4–32 letters, numbers, or dashes).');
+  }
+  const snap = await getDoc(doc(db, 'referral_codes', code));
+  if (!snap.exists()) {
+    throw new Error(`Referral code "${code}" was not found. Ask your Admin for a valid code.`);
+  }
+  const data = snap.data() as ReferralCodeDoc;
+  if (!data.active) {
+    throw new Error(`Referral code "${code}" has been revoked by Admin.`);
+  }
+  if ((data.usedCount ?? 0) >= (data.maxUses ?? 1)) {
+    throw new Error(`Referral code "${code}" has already reached its usage limit (${data.usedCount}/${data.maxUses}).`);
+  }
+  return { ...data, code };
+}
+
+export async function createReferralCodeByAdmin(payload: {
+  customCode?: string;
+  designation: DesignationCode;
+  reportingManagerId: string | null;
+  reportingManagerName: string | null;
+  maxUses: number;
+  note: string;
+  actorEmail: string;
+}): Promise<ReferralCodeDoc> {
+  const randomSuffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const desigSlug = payload.designation.replace(/[^A-Z0-9]/g, '');
+  const code = normalizeReferralCode(payload.customCode?.trim() || `AJA-${desigSlug}-${randomSuffix}`);
+  if (!isValidReferralCodeFormat(code)) {
+    throw new Error('Code must be 4–32 characters using letters, numbers, or dashes only.');
+  }
+  const maxUses = Math.max(1, Math.min(500, Math.floor(payload.maxUses || 1)));
+
+  const existing = await getDoc(doc(db, 'referral_codes', code));
+  if (existing.exists()) {
+    throw new Error(`Referral code "${code}" already exists. Choose a different code.`);
+  }
+
+  const record: ReferralCodeDoc = {
+    code,
+    designation: payload.designation,
+    reportingManagerId: payload.reportingManagerId || null,
+    reportingManagerName: payload.reportingManagerName || null,
+    maxUses,
+    usedCount: 0,
+    active: true,
+    note: payload.note.trim().slice(0, 160),
+    createdBy: payload.actorEmail,
+    createdAt: nowIso(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'referral_codes', code), {
+      ...record,
+      createdAtTs: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'referral_code',
+      action: `Created referral code ${code} for ${record.designation} (maxUses=${maxUses})`,
+      actorEmail: payload.actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+    return record;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `referral_codes/${code}`);
+  }
+}
+
+export async function toggleReferralCodeStatus(
+  code: string,
+  active: boolean,
+  actorEmail: string
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'referral_codes', code), {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+    const logId = makeId('log');
+    batch.set(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'referral_code',
+      action: `${active ? 'Activated' : 'Revoked'} referral code ${code}`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `referral_codes/${code}`);
+  }
+}
+
+export async function deleteReferralCodeByAdmin(
+  code: string,
+  actorEmail: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'referral_codes', code));
+    const logId = makeId('log');
+    await setDoc(doc(db, 'audit_logs', logId), {
+      id: logId,
+      category: 'referral_code',
+      action: `Deleted referral code ${code}`,
+      actorEmail,
+      createdAt: nowIso(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `referral_codes/${code}`);
+  }
+}
+
+export { increment };
+
 export async function loadMyEmployeeByEmail(
   email: string,
   authUid?: string
 ): Promise<EmployeeRecord | null> {
   try {
-    const q1 = query(
-      collection(db, 'employees'),
-      where('email', '==', email),
-      limit(1)
-    );
-    const snap1 = await getDocs(q1);
-    if (!snap1.empty) return snap1.docs[0].data() as EmployeeRecord;
     if (authUid) {
-      const q2 = query(
+      const qUid = query(
         collection(db, 'employees'),
         where('authUid', '==', authUid),
         limit(1)
       );
-      const snap2 = await getDocs(q2);
-      if (!snap2.empty) return snap2.docs[0].data() as EmployeeRecord;
+      const snapUid = await getDocs(qUid);
+      if (!snapUid.empty) return snapUid.docs[0].data() as EmployeeRecord;
+    }
+    if (email) {
+      const q1 = query(
+        collection(db, 'employees'),
+        where('email', '==', email),
+        limit(1)
+      );
+      const snap1 = await getDocs(q1);
+      if (!snap1.empty) return snap1.docs[0].data() as EmployeeRecord;
     }
     return null;
   } catch (err) {
@@ -146,6 +306,7 @@ export async function loadAdminPortalDataset(): Promise<PortalDataset> {
     unallocatedLedger,
     auditLogs,
     notifications,
+    referralCodes,
   ] = await Promise.all([
     safeList<EmployeeRecord>('employees', 250),
     safeList<PromotionRule>('promotion_rules', 20),
@@ -157,6 +318,7 @@ export async function loadAdminPortalDataset(): Promise<PortalDataset> {
     safeList<UnallocatedLedgerDoc>('unallocated_ledger', 200),
     safeList<AuditLogDoc>('audit_logs', 150),
     safeList<PortalNotificationDoc>('portal_notifications', 150),
+    safeList<ReferralCodeDoc>('referral_codes', 200),
   ]);
 
   const rules = rulesRaw.length > 0 ? rulesRaw : DEFAULT_PROMOTION_RULES;
@@ -164,6 +326,7 @@ export async function loadAdminPortalDataset(): Promise<PortalDataset> {
 
   auditLogs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   notifications.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  referralCodes.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
   return {
     employees,
@@ -176,6 +339,7 @@ export async function loadAdminPortalDataset(): Promise<PortalDataset> {
     unallocatedLedger,
     auditLogs,
     notifications,
+    referralCodes,
   };
 }
 
@@ -196,7 +360,7 @@ export async function requestEmployeeRegistration(payload: {
     reportingManagerId: null,
     reportingVerified: false,
     department: 'Sales & Marketing',
-    status: 'pending',
+    status: 'active',
     joiningDate: new Date().toISOString().slice(0, 10),
     personalSalesCount: 0,
     personalSalesVolume: 0,
@@ -305,38 +469,6 @@ export async function savePerformanceTarget(
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `performance_targets/${target.designation}`);
-  }
-}
-
-export async function seedSampleOrganizationData(actorEmail: string): Promise<void> {
-  const { employees, sales } = generateSampleOrganization();
-  try {
-    const batch = writeBatch(db);
-    for (const emp of employees) {
-      batch.set(doc(db, 'employees', emp.employeeId), {
-        ...emp,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const r of DEFAULT_PROMOTION_RULES) {
-      batch.set(doc(db, 'promotion_rules', r.id), r);
-    }
-    batch.set(doc(db, 'commission_rules', 'official_v1'), COMMISSION_POLICY_CONFIG);
-    for (const sale of sales) {
-      batch.set(doc(db, 'sales_records', sale.id), sale);
-    }
-    const logId = makeId('log');
-    batch.set(doc(db, 'audit_logs', logId), {
-      id: logId,
-      category: 'seed',
-      action: `Seeded sample 9-rank hierarchy (${employees.length} employees, ${sales.length} sample sales)`,
-      actorEmail,
-      createdAt: nowIso(),
-    });
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'employees/seed');
   }
 }
 

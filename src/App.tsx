@@ -60,6 +60,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  if (route.page === 'portal') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F4F7FA] text-slate-900">
+        <PortalWorkspaceView onNavigateHome={() => handleNavigate({ page: 'home' })} />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-white text-slate-900">
       {quotaExceeded && (
@@ -149,7 +157,6 @@ export default function App() {
             onNavigate={handleNavigate}
           />
         )}
-        {route.page === 'portal' && <PortalWorkspaceView />}
       </main>
 
       <PortalFooter onNavigate={handleNavigate} />

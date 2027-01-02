@@ -304,6 +304,8 @@ export const DEFAULT_PERFORMANCE_TARGETS: PerformanceTargetConfig[] = DESIGNATIO
 export interface EmployeeRecord {
   employeeId: string; // e.g. ARV-MM-001
   authUid?: string;
+  username?: string;
+  referralCodeUsed?: string;
   email: string;
   name: string;
   phone?: string;

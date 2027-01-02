@@ -53,7 +53,7 @@ export function routeToPath(route: RouteView): string {
     case 'district360':
       return `/districts/${route.districtSlug}`;
     case 'portal':
-      return '/portal';
+      return '/staff-login';
     case 'offering':
       return route.citySlug
         ? `/properties/${route.offeringId}/${route.citySlug}`
@@ -69,7 +69,8 @@ export function pathToRoute(pathname: string): RouteView {
   if (clean === '/gallery') return { page: 'gallery' };
   if (clean === '/contact') return { page: 'contact' };
   if (clean === '/locations') return { page: 'locations' };
-  if (clean === '/portal') return { page: 'portal' };
+  const lower = clean.toLowerCase();
+  if (lower === '/staff-login' || lower === '/portal') return { page: 'portal' };
 
   if (clean === '/locations/vijayawada') return { page: 'vja360' };
   if (clean === '/locations/mangalagiri-tadepalli') return { page: 'mtmc360' };
